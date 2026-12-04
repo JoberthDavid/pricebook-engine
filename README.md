@@ -14,7 +14,17 @@ python manage.py runserver
 celery -A scraper worker --loglevel=info   # em outro terminal
 ```
 
-Em produção (Railway), os processos estão no `Procfile`.
+Em produção (Railway), os processos estão no `Procfile`. O processo `web` aplica as migrations (`migrate`) antes de subir o servidor.
+
+## Migrations
+
+As migrations ficam versionadas em `core/migrations`. Ao alterar `core/models.py`, gere a migration e faça commit dela junto com a mudança:
+
+```bash
+python manage.py makemigrations core
+```
+
+O CI falha se algum modelo tiver mudança sem migration.
 
 ## Testes e lint
 

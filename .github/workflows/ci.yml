@@ -58,6 +58,8 @@ jobs:
             requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       - run: python manage.py check
+      - name: Verificar migrations pendentes
+        run: python manage.py makemigrations --check --dry-run
       - run: pytest
 
   integration:
