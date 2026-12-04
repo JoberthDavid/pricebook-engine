@@ -37,4 +37,4 @@ pytest -m integration  # só os testes que usam o bucket S3 real
 
 Os testes unitários usam um banco SQLite de teste e não precisam das credenciais reais, mas as variáveis obrigatórias precisam existir (valores fictícios bastam).
 
-O CI (`.github/workflows/ci.yml`) roda lint e testes unitários em Python 3.12 e 3.10 a cada push na `main` e em cada pull request. Os testes de integração rodam só sob demanda, pela aba Actions (Run workflow, marcando "Rodar também os testes de integração"). Para isso, cadastre no repositório as variáveis `AWS_STORAGE_BUCKET_NAME` e `AWS_S3_REGION_NAME` e os segredos `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`.
+O CI (`.github/workflows/ci.yml`) roda lint e testes unitários em Python 3.10 a cada push na `main` e em cada pull request. Os testes de integração rodam só sob demanda, pela aba Actions (Run workflow, marcando "Rodar também os testes de integração"). Para isso, cadastre no repositório as variáveis `AWS_STORAGE_BUCKET_NAME` e `AWS_S3_REGION_NAME` e os segredos `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`.
