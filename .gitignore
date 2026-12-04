@@ -28,3 +28,4 @@ pytest.ini.save
 
 # Logs
 *.log
+!.env.example

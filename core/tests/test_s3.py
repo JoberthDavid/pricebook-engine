@@ -6,6 +6,9 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 
 
+pytestmark = pytest.mark.integration
+
+
 class TestS3Integration:
     """
     Integration tests for the configured S3 storage backend.

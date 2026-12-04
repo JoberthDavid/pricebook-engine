@@ -3,7 +3,7 @@ from datetime import date
 from django.core.files.base import ContentFile
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from core.models import SourceFile
 
@@ -81,6 +81,9 @@ class SourceFileTests(TestCase):
             "teste.xlsx",
         )
 
+    @override_settings(
+        DEFAULT_FILE_STORAGE="django.core.files.storage.InMemoryStorage",
+    )
     def test_retrieve_source_file_content(self):
         source_file = create_source_file(
             source_file="teste.xlsx",
