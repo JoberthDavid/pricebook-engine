@@ -82,7 +82,14 @@ class SourceFileTests(TestCase):
         )
 
     @override_settings(
-        DEFAULT_FILE_STORAGE="django.core.files.storage.InMemoryStorage",
+        STORAGES={
+            "default": {
+                "BACKEND": "django.core.files.storage.InMemoryStorage",
+            },
+            "staticfiles": {
+                "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+            },
+        },
     )
     def test_retrieve_source_file_content(self):
         source_file = create_source_file(

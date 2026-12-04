@@ -1,8 +1,8 @@
 # Django
-Django==4.2.16
-djangorestframework==3.15.2
-django-filter==24.3
-django-cors-headers==4.4.0
+Django==5.2.18
+djangorestframework==3.18.3
+django-filter==25.1
+django-cors-headers==4.9.0
 
 # Celery e Redis
 celery==5.4.0
@@ -10,7 +10,7 @@ redis==5.0.8
 
 # AWS / S3
 boto3==1.35.24
-django-storages==1.14.4
+django-storages==1.14.6
 
 # Banco de dados
 dj-database-url==2.2.0
@@ -19,7 +19,7 @@ SQLAlchemy==2.0.36
 
 # Produção
 gunicorn==23.0.0
-whitenoise==6.7.0
+whitenoise==6.9.0
 
 # Processamento de dados
 pandas==2.2.3
