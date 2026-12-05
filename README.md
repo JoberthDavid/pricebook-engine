@@ -1,4 +1,6 @@
-# Scraper
+# Scraper (pricebook-engine)
+
+> **Versão em refatoração do [scraper](https://github.com/JoberthDavid/scraper).** Este repositório parte do mesmo código e histórico e serve para substituir o pandas na ingestão de planilhas por três apps novos (`structures`, `parsers` e `parsers_sicro`), conforme a proposta em [`docs/arquitetura-parser.md`](docs/arquitetura-parser.md). Enquanto a migração não terminar, o serviço em produção continua sendo o `scraper`. O comportamento deste repositório deve ser idêntico ao dele, e quem garante isso são os testes de referência (fase 0 do plano).
 
 API Django REST que importa as planilhas do SICRO (arquivos analíticos e sintéticos) e expõe composições, insumos e valores monetários para os demais serviços. O processamento roda em tarefas Celery (Redis) e os arquivos ficam no S3.
 
