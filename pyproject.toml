@@ -17,4 +17,5 @@ addopts = "-m 'not integration'"
 markers = [
     "integration: testes que usam serviços reais (S3). Rodam só com `pytest -m integration`.",
     "s3: testes que usam o bucket S3 configurado.",
+    "reference: testes de referência com planilhas reais (ver core/tests/reference_cases/README.md).",
 ]

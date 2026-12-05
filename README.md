@@ -37,6 +37,8 @@ pytest                 # testes unitários; não acessam S3 nem Redis
 pytest -m integration  # só os testes que usam o bucket S3 real
 ```
 
+Os testes de referência (`pytest -m reference`) processam planilhas reais do SICRO com o caminho de produção e comparam o banco resultante com um instantâneo gravado. São eles que garantem que a refatoração não muda o comportamento. Como gravar e conferir uma referência: [`core/tests/reference_cases/README.md`](core/tests/reference_cases/README.md).
+
 Os testes unitários usam um banco SQLite de teste e não precisam das credenciais reais, mas as variáveis obrigatórias precisam existir (valores fictícios bastam).
 
 O CI (`.github/workflows/ci.yml`) roda lint e testes unitários em Python 3.10 a cada push na `main` e em cada pull request. Os testes de integração rodam só sob demanda, pela aba Actions (Run workflow, marcando "Rodar também os testes de integração"). Para isso, cadastre no repositório as variáveis `AWS_STORAGE_BUCKET_NAME` e `AWS_S3_REGION_NAME` e os segredos `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`.
