@@ -185,6 +185,8 @@ class InputRecord:                 # → Equipment/Workman/Material/AuxiliaryAct
 
 Os códigos de grupo (`EQ`, `MO`, `AX`…) reutilizam os valores de `core/usefuls/choices.py`, que devem ser movidos para `structures` (constantes puras) e reexportados em `core` para não quebrar imports.
 
+> **Atenção:** em `choices.py` há valores repetidos entre conjuntos diferentes: `SICRO` e `SANTA_CATARINA` valem `'SC'`, e `MATERIAL` e `MARANHAO` valem `'MA'`. Hoje isso não quebra nada, porque cada valor é gravado em um campo diferente (`methodology`, `uf`, `type_file`/`group`). Ao mover as constantes, agrupe-as em enums separados (`Methodology`, `Uf`, `FileType`, `InputKind`, ou `TextChoices` equivalentes). Assim um `'SC'` nunca é comparado com a constante do conjunto errado. Os valores gravados no banco continuam os mesmos.
+
 ### 4.4 Dinheiro (`money.py`)
 
 Um único ponto de conversão para `Decimal`:
