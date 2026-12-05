@@ -34,7 +34,7 @@ core/tests/reference_cases/go-2023-01-onerado/
 
 O teste procura cada planilha primeiro na pasta do caso e depois em `$SCRAPER_REFERENCE_FILES/<nome do caso>/`. Planilhas pequenas podem ser versionadas aqui. As grandes podem ficar fora do repositório, e então só o `manifest.json` e o `expected.json.gz` são versionados.
 
-Sem as planilhas, o teste do caso é ignorado (skip) com uma mensagem dizendo o que falta. Com `SCRAPER_REFERENCE_STRICT=1`, ele falha.
+Sem as planilhas, ou sem o `expected.json.gz`, o teste do caso é ignorado (skip) com uma mensagem dizendo o que falta. Com `SCRAPER_REFERENCE_STRICT=1`, ele falha.
 
 ## Gravar a referência
 
@@ -74,3 +74,9 @@ Todo o banco depois do processamento, com chaves naturais (nunca chaves primári
 Como a composição é identificada por FIC e produção, uma associação errada de FIC ou produção (ponto D4 da proposta) aparece como diferença tanto nas composições quanto nos insumos delas.
 
 O arquivo descompactado tem um registro por linha, ordenado. Para inspecionar: `zcat expected.json.gz | less`.
+
+## Casos
+
+| Caso | Conteúdo |
+|---|---|
+| `df-2023-07` | SICRO DF 07/2023: sintéticos de composições, materiais, mão de obra e equipamentos (sem e com desoneração) e analítico de composições. As planilhas estão versionadas (7,8 MB). Detalhes no `notes` do `manifest.json`. |

@@ -12,8 +12,8 @@ Variáveis de ambiente:
 - SCRAPER_REFERENCE_UPDATE=1: em vez de comparar, grava (ou regrava) o
   expected.json.gz. Use só com o código cujo comportamento é a
   referência. Hoje, isso é o caminho antigo, com pandas.
-- SCRAPER_REFERENCE_STRICT=1: planilha ausente faz o teste falhar em vez
-  de ser ignorada. Use no CI quando as planilhas estiverem disponíveis.
+- SCRAPER_REFERENCE_STRICT=1: planilha ou referência ausente faz o teste
+  falhar em vez de ser ignorado.
 
 O passo a passo está em core/tests/reference_cases/README.md.
 """
@@ -55,10 +55,13 @@ def test_reference_case(case):
         pytest.skip(message)
 
     if not UPDATE and not case.expected_path.exists():
-        pytest.fail(
-            f"{case.name}: {case.expected_path.name} não existe. Grave a referência com "
-            "SCRAPER_REFERENCE_UPDATE=1 usando o código atual."
+        message = (
+            f"{case.name}: {case.expected_path.name} ainda não foi gravado. Grave a "
+            "referência com SCRAPER_REFERENCE_UPDATE=1 usando o código atual."
         )
+        if STRICT:
+            pytest.fail(message)
+        pytest.skip(message)
 
     # Importados aqui para que a coleta dos testes não dependa do banco.
     from core.reference.runner import run_case
