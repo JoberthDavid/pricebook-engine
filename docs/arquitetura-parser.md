@@ -1,0 +1,556 @@
+# Arquitetura proposta: parser plugável e estruturas de dados
+
+> **Status:** proposta para avaliação. Ainda nada foi implementado.
+> **Objetivo do documento:** servir de referência para a refatoração da ingestão de planilhas do scraper (substituição do pandas).
+
+---
+
+## 1. Contexto
+
+O scraper recebe planilhas de sistemas de custos (hoje só SICRO), interpreta o conteúdo e grava no banco os itens, as descrições, as composições, os insumos e os valores monetários. O caminho atual é:
+
+```
+SourceFile (admin) ─▶ tasks.process_file_in_background (Celery)
+                        └─▶ S3 get_object
+                        └─▶ FileXlsxPreparer   (pandas.read_excel → DataFrame)
+                        └─▶ FileXlsxProcessor  (iterrows → models → bulk_create)
+```
+
+A leitura, a interpretação, a validação e a gravação estão misturadas em `core/usefuls/processing_file.py` e nos validadores (`si_validator.py`, `synthetic_validator.py`, `analytical_validator.py`, `xlsx_validator.py`).
+
+### 1.1 Diagnóstico do código atual
+
+| Ponto | Onde | Consequência |
+|---|---|---|
+| O pandas é usado como leitor de planilha com um laço `for` em volta; não há `groupby`, `merge` nem agregação | todo `processing_file.py` | Dependência pesada (pandas e numpy) para um uso que não precisa dela |
+| `iterrows()` em todos os laços | `processing_file.py` | É a forma mais lenta de percorrer um DataFrame, e o tipo de cada célula vira o que o pandas inferir |
+| Valores monetários passam por `float64` e só viram `Decimal` ao chegar no `DecimalField` | `si_validator.py` (bloco "IMPORTANTE: float64") | A conversão para dinheiro fica implícita e espalhada |
+| `pd.read_excel` é chamado em três lugares | `processing_file.py`, `synthetic_validator.py`, `xlsx_validator.py` | Há leituras repetidas, e cada uma tem as suas próprias regras de tipo |
+| O arquivo ANALÍTICO é interpretado por uma cadeia de `if/elif` com regex em colunas diferentes | `AllocationPreparer.scrape_multiple_input_data_from_analitic_composition` | A regra de negócio fica implícita. Uma linha inesperada é ignorada sem aviso ou estoura um `KeyError` |
+| O ANALÍTICO é percorrido duas vezes: uma para os cabeçalhos, outra para os insumos | `CompositionPreparer`, `AllocationPreparer` | Os cabeçalhos são montados em listas paralelas (`code_list`, `fic_list`…) que dependem do alinhamento dos índices |
+| A interpretação consulta o banco no meio do laço (`GenericItem.objects…`) | `processing_file.py` | Não dá para testar o parser sem banco |
+| Referências a códigos inexistentes viram `KeyError` | `collection_of_code_and_description[...]` | O erro aparece no meio da gravação, sem número de linha |
+| Não existe validação estrutural das composições (referências e ciclos) | — | O composition-engine assume uma árvore ou um DAG, mas nada garante isso na ingestão |
+
+### 1.2 Natureza do problema
+
+- **Sintéticos (SI, MA, MO, EQ):** tabelas, com uma linha por item. O trabalho é detectar onde os dados começam, tipar cada célula e validar.
+- **Analítico (AN):** um **relatório** cuja ordem das linhas carrega significado. Uma linha de cabeçalho ("Valores em reais (R$)") abre uma composição, e as linhas seguintes são os insumos dela, classificados pelo formato do código. Isso é um **parser de uma sequência**, isto é, um tokenizador mais uma máquina de estados, e não um problema de dataframe.
+
+---
+
+## 2. Objetivos
+
+1. **Plug and play:** incluir ou retirar uma metodologia (SICRO, SINAPI no futuro) ou um tipo de arquivo sem mexer no restante do sistema.
+2. **Parser puro:** recebe os bytes do arquivo e devolve registros tipados ou erros. Não acessa Django, banco nem rede.
+3. **Tipos explícitos:** código sempre como texto (preservando zeros à esquerda), dinheiro e quantidades sempre como `Decimal`, e células vazias como `None`.
+4. **Erros localizados:** todo problema de formato informa a planilha, a linha, a coluna e o motivo.
+5. **Validação antes da gravação:** referências e ciclos são verificados antes de qualquer `bulk_create`. A ingestão grava tudo ou nada.
+6. **Sem pandas nem numpy.** Uma única biblioteca, pequena, para ler o arquivo.
+7. **Comportamento idêntico ao atual**, garantido por testes de referência durante a migração.
+
+Fora do escopo desta refatoração: mudar os models existentes, a API REST e o fluxo S3/Celery. O `tasks.py` só troca a chamada.
+
+---
+
+## 3. Visão geral
+
+### 3.1 Camadas
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ core  (app existente: models, admin, API, tasks)                     │
+│   └── core/ingestion/   adaptador: ParseResult → models + bulk_create │
+└───────────────▲──────────────────────────────────────────────────────┘
+                │ usa somente o registro (registry) e o ParseResult
+┌───────────────┴──────────────────────────────────────────────────────┐
+│ parsers  (app núcleo: contrato, registro de parsers, leitores)       │
+│   ├── parsers_sicro   (app plug-in: AN, SI, MA, MO, EQ)              │
+│   └── parsers_sinapi  (app plug-in futuro)                           │
+└───────────────▲──────────────────────────────────────────────────────┘
+                │ produz e consome
+┌───────────────┴──────────────────────────────────────────────────────┐
+│ structures  (app de estruturas de dados: puro Python, sem models)    │
+│   registros tipados, Decimal, grafo de composições, árvore, erros    │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+### 3.2 Regra de dependência
+
+```
+core  ──▶  parsers  ──▶  structures
+             ▲
+parsers_sicro ┘ (e também ──▶ structures)
+```
+
+- `structures` **não importa nada** do projeto nem do Django.
+- `parsers` e `parsers_*` importam só `structures` e a biblioteca de leitura. A única exceção é o `apps.py` de cada app, que registra o parser.
+- `core` conhece o **registro** e o **`ParseResult`**, nunca um parser específico.
+- **Nenhuma seta volta.** Um teste de arquitetura garante isso (seção 8.3).
+
+### 3.3 Fluxo após a refatoração
+
+```
+tasks.process_file_in_background(id)
+  │
+  ├─ 1. baixa os bytes do S3                        (sem mudança)
+  ├─ 2. parser = registry.get(methodology, type_file)
+  ├─ 3. result = parser.parse(conteudo, contexto)   (puro: sem banco)
+  ├─ 4. structures.graph.validate(result)           (referências e ciclos)
+  ├─ 5. se houver erros: grava o relatório no SourceFile e para
+  └─ 6. core.ingestion.ingest(result, source_file)  (transaction.atomic + bulk_create)
+```
+
+---
+
+## 4. App `structures`: estruturas de dados
+
+### 4.1 Por que um app só para isso
+
+As estruturas são o **contrato** entre o parser e a ingestão. Concentrá-las em um lugar:
+- deixa explícito o que o parser entrega, independentemente de como ele foi escrito;
+- permite reaproveitar o grafo e a árvore em outros usos (relatórios, conferências, exportação) sem passar pelo parser;
+- evita que cada parser invente seu próprio formato.
+
+O app **não tem models nem migrations**. Ele existe como app Django só para ficar organizado junto dos demais e aparecer no `INSTALLED_APPS`. O código dentro dele é Python puro.
+
+> **Ponto para avaliar (D1):** como ele não usa nada do Django, poderia ser só um pacote Python na raiz, sem entrar no `INSTALLED_APPS`. A recomendação é registrá-lo como app vazio (só `apps.py`) por consistência, mas manter a regra de não importar Django.
+
+### 4.2 Estrutura
+
+```
+structures/
+├── __init__.py
+├── apps.py            # AppConfig vazio
+├── codes.py           # tipos de código (ItemCode) e normalização
+├── money.py           # conversão segura para Decimal
+├── records.py         # registros tipados que o parser entrega
+├── result.py          # ParseResult e ParseIssue
+├── graph.py           # grafo de composições: referências, ciclos, ordem topológica
+├── tree.py            # visão em árvore de uma composição (explosão)
+└── tests/
+```
+
+### 4.3 Registros tipados (`records.py`)
+
+Imutáveis e leves (`@dataclass(frozen=True, slots=True)`). Os nomes refletem os models atuais para facilitar o mapeamento na ingestão.
+
+```python
+from dataclasses import dataclass
+from decimal import Decimal
+
+@dataclass(frozen=True, slots=True)
+class SourceRef:
+    """Origem de um registro na planilha (para mensagens de erro)."""
+    sheet: str
+    row: int                       # 1-based, como o Excel mostra
+
+@dataclass(frozen=True, slots=True)
+class ItemRecord:                  # → GenericItem + GenericDescription
+    code: str                      # sempre texto: "0919013", "E9571", "P9824"
+    description: str
+    unit: str
+    origin: SourceRef
+
+@dataclass(frozen=True, slots=True)
+class MonetaryValueRecord:         # → MonetaryValue
+    code: str
+    unit: str
+    value: Decimal
+    group: str                     # CO / MA / MO / EQ
+    classification: str            # PC / CT / PR / IM
+    origin: SourceRef
+
+@dataclass(frozen=True, slots=True)
+class CompositionRecord:           # → Composition
+    code: str
+    description: str
+    unit: str
+    production: Decimal
+    fic: Decimal
+    group: str                     # code[:2], como hoje
+    inputs: tuple["InputRecord", ...]
+    origin: SourceRef
+
+@dataclass(frozen=True, slots=True)
+class InputRecord:                 # → Equipment/Workman/Material/AuxiliaryActivity/TransportItem
+    kind: str                      # EQ / MO / MA / AX / TF / LN / RP / PV / FO
+    code: str                      # código do insumo (ou da composição auxiliar)
+    quantity: Decimal
+    unit: str
+    use: Decimal | None = None     # só EQ (utilização produtiva)
+    proprietary_code: str | None = None   # só transportes
+    origin: SourceRef | None = None
+```
+
+Os códigos de grupo (`EQ`, `MO`, `AX`…) reutilizam os valores de `core/usefuls/choices.py`, que devem ser movidos para `structures` (constantes puras) e reexportados em `core` para não quebrar imports.
+
+### 4.4 Dinheiro (`money.py`)
+
+Um único ponto de conversão para `Decimal`:
+
+```python
+def to_decimal(cell: object, *, field: str, origin: SourceRef) -> Decimal: ...
+```
+
+Regras:
+- `Decimal` e `int` são convertidos diretamente.
+- `float`, que é como o xlsx armazena qualquer número: `Decimal(repr(cell))`. O `repr` devolve a representação decimal mais curta que reproduz o float, que é o valor exibido no Excel. Não usar `Decimal(cell)`, que expõe o erro binário.
+- Texto: aceitar `"1.234,56"` e `"1234.56"` de forma explícita. Qualquer outro formato gera `ParseIssue`.
+- Vazio: erro ou `None`, conforme o campo, decidido por quem chama.
+
+### 4.5 Resultado (`result.py`)
+
+```python
+@dataclass(frozen=True, slots=True)
+class ParseIssue:
+    severity: str                  # "error" | "warning"
+    message: str
+    origin: SourceRef | None
+    column: str | None = None
+
+@dataclass(frozen=True, slots=True)
+class ParseResult:
+    methodology: str               # SC / SN
+    type_file: str                 # AN / SI / MA / MO / EQ
+    items: tuple[ItemRecord, ...]
+    monetary_values: tuple[MonetaryValueRecord, ...]
+    compositions: tuple[CompositionRecord, ...]
+    issues: tuple[ParseIssue, ...]
+
+    @property
+    def ok(self) -> bool:
+        return not any(i.severity == "error" for i in self.issues)
+```
+
+O parser **não lança exceção** por problema de dado. Ele acumula `ParseIssue` e segue até o fim, para que um único processamento mostre todos os problemas do arquivo. Exceção fica reservada para falha de leitura, como arquivo corrompido ou formato desconhecido.
+
+### 4.6 Grafo de composições (`graph.py`)
+
+As composições formam um **grafo direcionado**: a composição A usa a auxiliar B (`InputRecord.kind == "AX"`), que por sua vez usa C, e assim por diante.
+
+```python
+class CompositionGraph:
+    def __init__(self, compositions: Iterable[CompositionRecord]): ...
+    def missing_references(self, known_codes: set[str]) -> list[ParseIssue]: ...
+    def find_cycles(self) -> list[list[str]]: ...         # DFS com marcação branco/cinza/preto
+    def topological_order(self) -> list[str]: ...         # Kahn; folhas primeiro
+```
+
+- **Referências:** todo código citado por um insumo precisa existir no próprio arquivo ou nos itens já gravados para a mesma data-base. O conjunto `known_codes` vem da ingestão. O parser não consulta o banco.
+- **Ciclos:** um ciclo (A → B → A) é erro. O composition-engine depende dessa estrutura ser acíclica.
+- **Ordem topológica:** define a ordem de gravação quando houver dependência entre composições, e serve para a explosão em árvore.
+
+Complexidade: O(V + E), em que V é o número de composições e E o de referências entre elas. Um arquivo analítico estadual tem da ordem de milhares de composições, então o custo é desprezível.
+
+### 4.7 Árvore (`tree.py`)
+
+Visão derivada do grafo para uma composição específica (explosão recursiva das auxiliares), com quantidades acumuladas. É útil para conferência e testes, e pode ser compartilhada com o composition-engine no futuro. Não é necessária para a ingestão: fica como segunda fase.
+
+---
+
+## 5. App `parsers`: núcleo plugável
+
+### 5.1 Contrato
+
+```python
+# parsers/base.py
+from typing import Protocol
+
+@dataclass(frozen=True, slots=True)
+class ParseContext:
+    methodology: str
+    type_file: str
+    uf: str
+    type_system: str               # ON / DS / NA
+    data_base: date
+    sheet_name: str | None = None
+
+class Parser(Protocol):
+    methodology: str               # "SC"
+    type_file: str                 # "AN"
+    def parse(self, content: bytes, context: ParseContext) -> ParseResult: ...
+```
+
+### 5.2 Registro de parsers (`registry.py`)
+
+```python
+_registry: dict[tuple[str, str], Parser] = {}
+
+def register(parser: Parser) -> None:
+    key = (parser.methodology, parser.type_file)
+    if key in _registry:
+        raise ImproperlyConfigured(f"Parser duplicado para {key}")
+    _registry[key] = parser
+
+def get(methodology: str, type_file: str) -> Parser:
+    try:
+        return _registry[(methodology, type_file)]
+    except KeyError:
+        raise UnsupportedFileType(methodology, type_file) from None
+
+def available() -> list[tuple[str, str]]: ...
+```
+
+### 5.3 Como funciona o plug and play
+
+Cada metodologia é um **app Django próprio** que se registra no `ready()`:
+
+```python
+# parsers_sicro/apps.py
+class ParsersSicroConfig(AppConfig):
+    name = "parsers_sicro"
+
+    def ready(self):
+        from parsers import registry
+        from .analytic import SicroAnalyticParser
+        from .synthetic import SicroCompositionsParser, SicroMaterialsParser, ...
+        for parser in (SicroAnalyticParser(), SicroCompositionsParser(), ...):
+            registry.register(parser)
+```
+
+```python
+# scraper/settings.py
+INSTALLED_APPS = [
+    ...,
+    "structures",
+    "parsers",
+    "parsers_sicro",
+    # "parsers_sinapi",   ← descomentar quando existir
+    "core",
+]
+```
+
+- **Incluir uma metodologia:** criar o app `parsers_<nome>`, implementar `Parser` e adicioná-lo ao `INSTALLED_APPS`.
+- **Retirar:** remover do `INSTALLED_APPS`. Um upload desse tipo passa a falhar com `UnsupportedFileType` e uma mensagem clara.
+- O `core` não muda em nenhum dos dois casos.
+- O admin pode mostrar `registry.available()` para validar o upload (metodologia e tipo de arquivo suportados) antes de enfileirar a tarefa.
+
+> **Ponto para avaliar (D2):** a alternativa mais simples é um app `parsers` único com subpacotes `sicro/`, `sinapi/` e uma lista em `settings.SCRAPER_PARSERS`. Ela tem menos apps, mas "plugar" passa a depender de uma configuração específica do projeto em vez do mecanismo padrão do Django.
+
+### 5.4 Leitores (`parsers/readers/`)
+
+```python
+class SheetReader(Protocol):
+    def sheet_names(self, content: bytes) -> list[str]: ...
+    def iter_rows(self, content: bytes, sheet: str | None = None) -> Iterator[tuple[object, ...]]: ...
+```
+
+- **Implementação padrão:** `python-calamine`. Escrito em Rust, lê `.xlsx` e `.xls` e substitui pandas, numpy, openpyxl e xlrd de uma vez.
+- **Alternativa:** `openpyxl` com `read_only=True, values_only=True`, que é puro Python e já é dependência hoje.
+- O leitor devolve **células cruas**, sem inferência. A tipagem é responsabilidade do parser, com as funções de `structures`.
+- Os leitores ficam atrás do protocolo e podem ser trocados por configuração. O teste de equivalência entre os dois leitores entra na suíte do app.
+
+> **Ponto para avaliar (D3):** qual leitor usar como padrão. A recomendação é o `python-calamine`, mantendo o `openpyxl` como reserva enquanto o calamine não for validado com todos os arquivos reais.
+
+---
+
+## 6. App `parsers_sicro`
+
+### 6.1 Estrutura
+
+```
+parsers_sicro/
+├── apps.py               # registra os parsers no registry
+├── rules.py              # tabela de classificação de linhas (regex → tipo)
+├── analytic.py           # máquina de estados do ANALÍTICO
+├── synthetic.py          # SI, MA, MO, EQ (detecção de cabeçalho + tabela)
+├── layout.py             # posições de coluna e marcadores textuais do SICRO
+└── tests/
+    ├── fixtures/         # recortes pequenos de planilhas reais
+    └── ...
+```
+
+### 6.2 Classificação de linhas (`rules.py`)
+
+A cadeia de `if/elif` atual vira uma **tabela ordenada de regras**. Cada regra tem um nome, um predicado e um construtor. A primeira que casar vence.
+
+```python
+@dataclass(frozen=True)
+class RowRule:
+    name: str
+    matches: Callable[[RawRow], bool]
+    build: Callable[[RawRow, ParseState], RowEvent]
+
+RULES: tuple[RowRule, ...] = (
+    RowRule("cabecalho_sicro",      is_sicro_banner,        build_fic),
+    RowRule("custo_unitario",       is_unit_cost_line,      build_production),
+    RowRule("abre_composicao",      is_composition_header,  build_open_composition),
+    RowRule("equipamento",          code_matches(r"[EA]\d{4}"), build_equipment),
+    RowRule("mao_de_obra",          code_matches(r"P\d{4}"),    build_workman),
+    RowRule("material",             is_material_line,       build_material),
+    RowRule("atividade_auxiliar",   is_auxiliary_line,      build_auxiliary),
+    RowRule("tempo_fixo",           is_fixed_time_line,     build_fixed_time),
+    RowRule("transporte_3_meios",   is_three_way_transport, build_transports_ln_rp_pv),
+    RowRule("transporte_ferroviario", is_rail_transport,    build_transport_fo),
+    RowRule("ignorar",              is_blank_or_title,      ignore),
+)
+```
+
+Cada predicado fica isolado e tem teste unitário com linhas reais. Uma linha que não casa com nenhuma regra gera `ParseIssue("warning", "linha não reconhecida", origin)`, em vez de ser descartada sem aviso.
+
+> As regras acima reproduzem o comportamento de `AllocationPreparer` e `CompositionPreparer` (seção 1.1). A ordem e os predicados devem ser copiados exatamente do código atual na primeira versão. Melhorias vêm depois, já cobertas pelos testes de referência.
+
+### 6.3 Máquina de estados do ANALÍTICO (`analytic.py`)
+
+Hoje o arquivo é percorrido duas vezes, com listas paralelas. A proposta é uma única passada:
+
+```
+                 cabecalho_sicro / custo_unitario
+                 (atualiza fic / produção da composição atual)
+                           ┌──────┐
+                           ▼      │
+  ┌────────┐ abre_composicao ┌──────────────┐ insumo (EQ/MO/MA/AX/transporte)
+  │ INÍCIO │────────────────▶│ EM_COMPOSIÇÃO│◀───────────────┐
+  └────────┘                 └──────┬───────┘────────────────┘
+      │ insumo                      │ abre_composicao
+      ▼                             ▼
+  ParseIssue("insumo        fecha a composição atual
+  antes de composição")     e abre a próxima
+```
+
+- O estado guarda a composição aberta e os insumos acumulados.
+- Ao abrir a próxima composição, ou no fim do arquivo, a atual é **fechada**: vira um `CompositionRecord` imutável, e os campos obrigatórios (FIC, produção, unidade) são validados.
+- Os marcadores textuais ("SISTEMA DE CUSTOS REFERENCIAIS DE OBRAS - SICRO", "Custo Unitário de Referência", "Valores em reais (R$)") ficam em `layout.py`, num só lugar.
+
+> **Atenção (D4):** no código atual, FIC, produção/unidade e código vêm de **três linhas diferentes** de cada bloco ("SISTEMA DE CUSTOS…", "Custo Unitário de Referência" e "Valores em reais (R$)"). Elas são guardadas em listas separadas e só se juntam pelo índice (`CompositionPreparer.get_bulk_create_list`), o que pressupõe que cada bloco tenha exatamente uma linha de cada tipo. A máquina de estados precisa definir explicitamente qual linha abre o bloco e reproduzir exatamente a associação atual. Este é o ponto de maior risco da migração e deve ser o primeiro coberto pelos testes de referência, conferindo a ordem dessas linhas em planilhas reais.
+
+### 6.4 Sintéticos (`synthetic.py`)
+
+Reaproveitam a lógica de detecção que já existe em `synthetic_validator.py` e `si_validator.py`:
+1. localizar a primeira linha de dados;
+2. tipar cada linha (código, descrição, unidade, valor);
+3. gerar `ItemRecord` e `MonetaryValueRecord`;
+4. checar duplicidade de códigos (já existe hoje).
+
+As checagens hoje feitas com `.str.fullmatch` e `to_numeric` viram funções por célula em `structures`/`parsers_sicro`. O volume (milhares de linhas) não justifica vetorização.
+
+---
+
+## 7. Ingestão (`core/ingestion/`)
+
+O que hoje está em `processing_file.py` e `data_structure.py` (os `*Preparer`) vira o adaptador:
+
+```
+core/ingestion/
+├── __init__.py        # ingest(result, source_file) -> IngestReport
+├── lookups.py         # carrega unidades, itens e descrições existentes (1 consulta cada)
+├── writers.py         # bulk_create por tipo de model
+└── report.py          # IngestReport (contagens, avisos)
+```
+
+```python
+def ingest(result: ParseResult, source_file: SourceFile) -> IngestReport:
+    if not result.ok:
+        raise IngestionRefused(result.issues)
+
+    known = lookups.load(source_file)              # códigos já gravados na data-base
+    issues = CompositionGraph(result.compositions).missing_references(known.codes | result_codes)
+    if issues:
+        raise IngestionRefused(issues)
+
+    with transaction.atomic():
+        writers.items(result.items, source_file, known)
+        writers.monetary_values(result.monetary_values, source_file, known)
+        writers.compositions(result.compositions, source_file, known)
+        writers.inputs(result.compositions, source_file, known)
+    return IngestReport(...)
+```
+
+- **Tudo ou nada:** com `transaction.atomic()`, uma falha no meio não deixa o banco pela metade, coisa que hoje pode acontecer.
+- **Sem consultas dentro de laços:** os dicionários de consulta (`lookups`) são montados uma vez.
+- Os `bulk_create(..., ignore_conflicts=True)` atuais são mantidos para não mudar o comportamento.
+- `tasks.process_file_in_background` passa a gravar o relatório (erros ou contagens) em um campo do `SourceFile`, e o `status` só vira `True` se a ingestão terminar.
+
+> **Ponto para avaliar (D5):** acrescentar ao `SourceFile` um campo `processing_report` (JSON) e um status com mais estados (`pendente / processando / concluído / com erros`) no lugar do booleano. Isso exige migration e foge do escopo mínimo, mas melhora muito o diagnóstico pelo admin.
+
+---
+
+## 8. Testes
+
+### 8.1 Por camada
+
+| Camada | O que testar | Precisa de banco? |
+|---|---|---|
+| `structures` | `to_decimal`, normalização de códigos, ciclos e ordem topológica com grafos pequenos montados à mão | Não |
+| `parsers` | registro (duplicidade, tipo não suportado), equivalência entre leitores | Não |
+| `parsers_sicro` | cada regra de `rules.py` com linhas reais, máquina de estados com recortes do ANALÍTICO, sintéticos com recortes de SI/MA/MO/EQ | Não |
+| `core/ingestion` | mapeamento para os models, transação (falha no meio não grava nada), referências ausentes | Sim |
+
+### 8.2 Testes de referência (antes de começar)
+
+1. Processar arquivos SICRO reais com o **código atual** (pandas) e exportar o resultado gravado no banco: itens, valores, composições e insumos, ordenados e em JSON.
+2. Guardar essa exportação como referência no repositório (arquivos compactados, como já foi feito no composition-engine).
+3. Cada fase da migração precisa reproduzir a referência. Qualquer diferença tem de ser explicada e documentada; a esperada é o arredondamento de float para `Decimal`.
+
+Os testes de equivalência que já existem (`test_si_preparation_equivalence`, `test_synthetic_preparers_equivalence`, `test_processing_integrity`…) servem de base.
+
+### 8.3 Teste de arquitetura
+
+Um teste percorre os arquivos `.py` de `structures`, `parsers` e `parsers_*` com `ast` e falha se encontrar:
+- `import django` ou `from django…` (exceto nos `apps.py`, que podem importar `django.apps`);
+- `import core` ou `from core…`;
+- em `structures`, qualquer import de `parsers`.
+
+Alternativa pronta: a biblioteca `import-linter`, com contratos declarados no `pyproject.toml`.
+
+### 8.4 CI
+
+Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundos. Podem virar um job separado no `ci.yml`, o que dá retorno rápido quando só o parser mudar.
+
+---
+
+## 9. Plano de migração
+
+| Fase | Entrega | Critério de pronto |
+|---|---|---|
+| 0 | Testes de referência com o código atual (seção 8.2) | Referência gravada e testes verdes |
+| 1 | App `structures`: registros, `money`, `result`, `graph`, e `choices` movido | Testes unitários verdes, teste de arquitetura verde |
+| 2 | App `parsers`: contrato, registro e leitores (calamine e openpyxl) | Equivalência entre leitores nos arquivos reais |
+| 3 | `parsers_sicro`: **SI** | Referência do SI reproduzida |
+| 4 | `parsers_sicro`: **MA, MO, EQ** | Referências reproduzidas |
+| 5 | `core/ingestion` ligado por tipo de arquivo, com flag (`SCRAPER_NEW_PIPELINE = {"SI", "MA", …}`) | Produção usando o caminho novo para os tipos migrados |
+| 6 | `parsers_sicro`: **ANALÍTICO** (máquina de estados), com validação do grafo | Referência do AN reproduzida, inclusive FIC e produção (D4) |
+| 7 | Remoção do caminho antigo: `processing_file.py`, `data_structure.py`, validadores baseados em pandas | pandas, numpy, openpyxl\* e xlrd fora do `requirements.txt` |
+| 8 (opcional) | `tree.py`, relatório de processamento no `SourceFile` (D5), `parsers_sinapi` | — |
+
+\* O openpyxl só sai se o calamine for adotado como leitor único (D3).
+
+Os dois caminhos convivem entre as fases 3 e 7. A flag permite voltar ao caminho antigo para um tipo de arquivo sem novo deploy de código.
+
+---
+
+## 10. Decisões em aberto
+
+| # | Decisão | Recomendação |
+|---|---|---|
+| D1 | `structures` como app Django (sem models) ou pacote Python simples | App sem models, por organização, mantendo a proibição de importar Django |
+| D2 | Um app por metodologia (`parsers_sicro`) ou app único com subpacotes | Um app por metodologia: o plug and play usa o `INSTALLED_APPS` do próprio Django |
+| D3 | Leitor padrão: `python-calamine` ou `openpyxl` | `python-calamine`, com `openpyxl` como reserva até a validação |
+| D4 | Associação de FIC e produção a cada composição no ANALÍTICO | Reproduzir exatamente o comportamento atual e documentar a regra em `layout.py` |
+| D5 | Relatório de processamento e status com mais estados no `SourceFile` | Fazer, mas em fase separada (exige migration) |
+| D6 | Extrair `structures` e `parsers*` para um repositório próprio | Não por enquanto. Só se outro serviço precisar ler planilhas SICRO diretamente |
+| D7 | Nomes dos apps (`structures`/`parsers` ou em português) | Seguir o padrão em inglês dos models atuais |
+
+---
+
+## 11. Riscos
+
+| Risco | Mitigação |
+|---|---|
+| A máquina de estados do AN associar FIC ou produção à composição errada | Fase 6 só depois da referência; teste específico por composição (D4) |
+| O leitor novo tipar uma célula de forma diferente do pandas (ex.: código numérico perdendo zeros à esquerda) | O leitor devolve células cruas; normalização de código em `structures.codes`; teste de equivalência entre leitores |
+| Diferença de centavos na troca de `float64` por `Decimal(repr(...))` | Comparar com a referência; documentar toda diferença encontrada |
+| Planilhas de outras UFs ou datas-base com layout ligeiramente diferente | Recortes de várias UFs e datas-base em `tests/fixtures`; linhas não reconhecidas geram aviso, não são descartadas |
+| Migração longa com dois caminhos convivendo | Fases curtas, uma por tipo de arquivo, com flag |
+
+---
+
+## 12. Referências no código atual
+
+- `core/tasks.py`: `process_file_in_background`, ponto de entrada (Celery).
+- `core/usefuls/processing_file.py`: `FileXlsxPreparer`, `FileXlsxProcessor`, `AllocationPreparer` e demais `*Preparer`.
+- `core/usefuls/data_structure.py`: `CompositionPreparer` e preparadores de insumos.
+- `core/usefuls/si_validator.py`, `synthetic_validator.py`, `analytical_validator.py`, `xlsx_validator.py`: detecção e validação.
+- `core/usefuls/choices.py`: códigos de metodologia, tipo de arquivo, grupos e UFs.
+- `core/models.py`: `SourceFile`, `GenericItem`, `GenericDescription`, `MonetaryValue`, `Composition`, `EquipmentItem`, `WorkmanItem`, `MaterialItem`, `AuxiliaryActivityItem`, `TransportItem`.
