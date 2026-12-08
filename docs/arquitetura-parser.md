@@ -49,7 +49,7 @@ A leitura, a interpretação, a validação e a gravação estão misturadas em 
 6. **Sem pandas nem numpy.** Uma única biblioteca, pequena, para ler o arquivo.
 7. **Comportamento idêntico ao atual**, garantido por testes de referência durante a migração.
 
-Fora do escopo desta refatoração: mudar os models existentes, a API REST e o fluxo S3/Celery. O `tasks.py` só troca a chamada.
+Fora do escopo desta refatoração: mudar os models existentes, a API REST e o fluxo S3/Celery. A modelagem do banco do scraper fica exatamente como está, sem nenhuma migration nova: só a leitura e o processamento das planilhas mudam. O `tasks.py` só troca a chamada.
 
 ---
 
@@ -97,7 +97,7 @@ tasks.process_file_in_background(id)
   ├─ 2. parser = registry.get(methodology, type_file)
   ├─ 3. result = parser.parse(conteudo, contexto)   (puro: sem banco)
   ├─ 4. structures.graph.validate(result)           (referências e ciclos)
-  ├─ 5. se houver erros: grava o relatório no SourceFile e para
+  ├─ 5. se houver erros: registra o relatório no log e para
   └─ 6. core.ingestion.ingest(result, source_file)  (transaction.atomic + bulk_create)
 ```
 
@@ -462,9 +462,9 @@ def ingest(result: ParseResult, source_file: SourceFile) -> IngestReport:
 - **Tudo ou nada:** com `transaction.atomic()`, uma falha no meio não deixa o banco pela metade, coisa que hoje pode acontecer.
 - **Sem consultas dentro de laços:** os dicionários de consulta (`lookups`) são montados uma vez.
 - Os `bulk_create(..., ignore_conflicts=True)` atuais são mantidos para não mudar o comportamento.
-- `tasks.process_file_in_background` passa a gravar o relatório (erros ou contagens) em um campo do `SourceFile`, e o `status` só vira `True` se a ingestão terminar.
+- `tasks.process_file_in_background` passa a registrar o relatório (erros ou contagens) no log, e o `status` só vira `True` se a ingestão terminar.
 
-> **Ponto para avaliar (D5):** acrescentar ao `SourceFile` um campo `processing_report` (JSON) e um status com mais estados (`pendente / processando / concluído / com erros`) no lugar do booleano. Isso exige migration e foge do escopo mínimo, mas melhora muito o diagnóstico pelo admin.
+> **D5 (descartada):** a proposta era acrescentar ao `SourceFile` um campo `processing_report` (JSON) e um status com mais estados. A modelagem do banco do scraper fica como está, então o relatório vai para o log e o `status` continua booleano.
 
 ---
 
@@ -506,7 +506,7 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 
 | Fase | Entrega | Critério de pronto |
 |---|---|---|
-| 0 | Testes de referência com o código atual (seção 8.2) | Referência gravada e testes verdes |
+| 0 | Testes de referência com o código atual (seção 8.2) | **Concluída.** Caso `df-2023-07` (SICRO DF 07/2023) gravado e verde |
 | 1 | App `structures`: registros, `money`, `result`, `graph`, e `choices` movido | Testes unitários verdes, teste de arquitetura verde |
 | 2 | App `parsers`: contrato, registro e leitores (calamine e openpyxl) | Equivalência entre leitores nos arquivos reais |
 | 3 | `parsers_sicro`: **SI** | Referência do SI reproduzida |
@@ -514,7 +514,7 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 | 5 | `core/ingestion` ligado por tipo de arquivo, com flag (`SCRAPER_NEW_PIPELINE = {"SI", "MA", …}`) | Produção usando o caminho novo para os tipos migrados |
 | 6 | `parsers_sicro`: **ANALÍTICO** (máquina de estados), com validação do grafo | Referência do AN reproduzida, inclusive FIC e produção (D4) |
 | 7 | Remoção do caminho antigo: `processing_file.py`, `data_structure.py`, validadores baseados em pandas | pandas, numpy, openpyxl\* e xlrd fora do `requirements.txt` |
-| 8 (opcional) | `tree.py`, relatório de processamento no `SourceFile` (D5), `parsers_sinapi` | — |
+| 8 (opcional) | `tree.py`, `parsers_sinapi` | — |
 
 \* O openpyxl só sai se o calamine for adotado como leitor único (D3).
 
@@ -530,7 +530,7 @@ Os dois caminhos convivem entre as fases 3 e 7. A flag permite voltar ao caminho
 | D2 | Um app por metodologia (`parsers_sicro`) ou app único com subpacotes | Um app por metodologia: o plug and play usa o `INSTALLED_APPS` do próprio Django |
 | D3 | Leitor padrão: `python-calamine` ou `openpyxl` | `python-calamine`, com `openpyxl` como reserva até a validação |
 | D4 | Associação de FIC e produção a cada composição no ANALÍTICO | Reproduzir exatamente o comportamento atual e documentar a regra em `layout.py` |
-| D5 | Relatório de processamento e status com mais estados no `SourceFile` | Fazer, mas em fase separada (exige migration) |
+| D5 | Relatório de processamento e status com mais estados no `SourceFile` | **Descartada:** a modelagem do banco não muda. O relatório vai para o log |
 | D6 | Extrair `structures` e `parsers*` para um repositório próprio | Não por enquanto. Só se outro serviço precisar ler planilhas SICRO diretamente |
 | D7 | Nomes dos apps (`structures`/`parsers` ou em português) | Seguir o padrão em inglês dos models atuais |
 
