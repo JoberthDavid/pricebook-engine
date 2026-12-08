@@ -507,7 +507,7 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 | Fase | Entrega | Critério de pronto |
 |---|---|---|
 | 0 | Testes de referência com o código atual (seção 8.2) | **Concluída.** Caso `df-2023-07` (SICRO DF 07/2023) gravado e verde |
-| 1 | App `structures`: registros, `money`, `result`, `graph`, e `choices` movido | Testes unitários verdes, teste de arquitetura verde |
+| 1 | App `structures`: registros, `money`, `result`, `graph`, e `choices` movido | **Concluída.** Testes unitários e de arquitetura verdes; nenhuma migration nova |
 | 2 | App `parsers`: contrato, registro e leitores (calamine e openpyxl) | Equivalência entre leitores nos arquivos reais |
 | 3 | `parsers_sicro`: **SI** | Referência do SI reproduzida |
 | 4 | `parsers_sicro`: **MA, MO, EQ** | Referências reproduzidas |
