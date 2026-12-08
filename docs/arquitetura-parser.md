@@ -515,6 +515,7 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 | 6 | `parsers_sicro`: **ANALÍTICO** (máquina de estados), com validação do grafo | Referência do AN reproduzida, inclusive FIC e produção (D4) |
 | 7 | Remoção do caminho antigo: `processing_file.py`, `data_structure.py`, validadores baseados em pandas | pandas, numpy, openpyxl\* e xlrd fora do `requirements.txt` |
 | 8 (opcional) | `tree.py`, `parsers_sinapi` | — |
+| 9 | Ordem de processamento por data-base (seção 13): sintéticos antes do analítico | Analítico nunca processado antes dos sintéticos da mesma data-base; teste com a ordem do caso `df-2023-07` |
 
 \* O openpyxl só sai se o calamine for adotado como leitor único (D3).
 
@@ -533,6 +534,7 @@ Os dois caminhos convivem entre as fases 3 e 7. A flag permite voltar ao caminho
 | D5 | Relatório de processamento e status com mais estados no `SourceFile` | **Descartada:** a modelagem do banco não muda. O relatório vai para o log |
 | D6 | Extrair `structures` e `parsers*` para um repositório próprio | Não por enquanto. Só se outro serviço precisar ler planilhas SICRO diretamente |
 | D7 | Nomes dos apps (`structures`/`parsers` ou em português) | Seguir o padrão em inglês dos models atuais |
+| D8 | Ordem por data-base: cadeia de tarefas (uma por arquivo) ou tarefa única que percorre os arquivos | Cadeia de tarefas, com a verificação no analítico (seção 13) |
 
 ---
 
@@ -556,3 +558,40 @@ Os dois caminhos convivem entre as fases 3 e 7. A flag permite voltar ao caminho
 - `core/usefuls/si_validator.py`, `synthetic_validator.py`, `analytical_validator.py`, `xlsx_validator.py`: detecção e validação.
 - `core/usefuls/choices.py`: códigos de metodologia, tipo de arquivo, grupos e UFs.
 - `core/models.py`: `SourceFile`, `GenericItem`, `GenericDescription`, `MonetaryValue`, `Composition`, `EquipmentItem`, `WorkmanItem`, `MaterialItem`, `AuxiliaryActivityItem`, `TransportItem`.
+
+---
+
+## 13. Melhoria planejada: sintéticos antes do analítico
+
+**Pedido:** os arquivos de uma mesma data-base devem ser processados sempre na mesma ordem, com todos os sintéticos antes do analítico.
+
+### 13.1 Situação atual
+
+- O upload pelo admin já grava a planilha no S3 (`STORAGES["default"]` é o `S3Boto3Storage`).
+- A ação "Processar arquivo" enfileira **um** arquivo (`process_file_in_background.delay(id)`).
+- O worker roda com `--concurrency=2` (`Procfile`).
+
+Nada impede que o analítico seja processado antes dos sintéticos, ou ao mesmo tempo que eles. Quando isso acontece, o analítico não encontra os itens e as composições da data-base (`KeyError` no meio da gravação) ou grava os insumos ligados a dados incompletos.
+
+### 13.2 Proposta (sem mudar a modelagem)
+
+1. **Ordem fixa por tipo**, definida em um só lugar (por exemplo `structures.choices.PROCESSING_ORDER`): SI, MA, MO, EQ e, por último, AN. Dentro do mesmo tipo, onerado antes de desonerado. É a ordem do caso de referência `df-2023-07`.
+2. **Ação nova no admin, "Processar data-base"**: pega os `SourceFile` pendentes (`status=False`) da metodologia e data-base selecionadas, ordena e enfileira uma cadeia do Celery:
+
+   ```python
+   chain(*(process_file_in_background.si(f.id) for f in ordered_pending)).delay()
+   ```
+
+   Cada arquivo só começa quando o anterior termina. Se um falhar, a cadeia para e o analítico não roda.
+3. **Trava por data-base**: um lock no Redis, que já é o broker, com chave como `scraper:SC:2023-07-01`. Impede duas cadeias da mesma data-base ao mesmo tempo, mesmo com `concurrency=2`. Data-bases diferentes continuam em paralelo.
+4. **Verificação no analítico**: antes de processar um AN, `process_file_in_background` confere se os sintéticos da mesma metodologia e data-base já estão com `status=True`. Se não estiverem, recusa com uma mensagem clara. Isso protege também a ação atual, de um arquivo só.
+
+Não precisa de campo novo nem de migration: o `status` booleano já marca o que foi processado.
+
+### 13.3 Sobre buscar os arquivos do S3 por streaming
+
+O `get_object` do S3 já devolve um stream (`StreamingBody`). Mas o xlsx é um arquivo zip, e o índice do zip fica no fim do arquivo. Por isso a planilha não pode ser interpretada enquanto chega: ela precisa ser baixada inteira antes de ser lida, na memória ou num arquivo temporário. O streaming serve para baixar em blocos para um arquivo temporário (`SpooledTemporaryFile`) sem ocupar muita memória, o que ajuda no analítico de 7,7 MB. **A ordem quem garante é a cadeia de tarefas**, não o streaming.
+
+### 13.4 Quando fazer
+
+É independente dos parsers e pode ser feita em qualquer momento depois da fase 1. Faz mais sentido junto da fase 5, quando o `tasks.py` passa a chamar o caminho novo, para mexer nele uma vez só.
