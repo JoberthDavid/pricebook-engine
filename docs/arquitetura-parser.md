@@ -515,7 +515,7 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 | 6 | `parsers_sicro`: **ANALÍTICO** (máquina de estados), com validação do grafo | Referência do AN reproduzida, inclusive FIC e produção (D4) |
 | 7 | Remoção do caminho antigo: `processing_file.py`, `data_structure.py`, validadores baseados em pandas | pandas, numpy, openpyxl\* e xlrd fora do `requirements.txt` |
 | 8 (opcional) | `tree.py`, `parsers_sinapi` | — |
-| 9 | Ordem de processamento por data-base (seção 13): sintéticos antes do analítico | Analítico nunca processado antes dos sintéticos da mesma data-base; teste com a ordem do caso `df-2023-07` |
+| 9 | Ordem de processamento por data-base (seção 13): envio de todos os arquivos num só request, identificação pelo conteúdo, sintéticos antes do analítico | Analítico nunca processado antes dos sintéticos da mesma data-base; teste com a ordem do caso `df-2023-07` |
 
 \* O openpyxl só sai se o calamine for adotado como leitor único (D3).
 
@@ -592,6 +592,20 @@ Não precisa de campo novo nem de migration: o `status` booleano já marca o que
 
 O `get_object` do S3 já devolve um stream (`StreamingBody`). Mas o xlsx é um arquivo zip, e o índice do zip fica no fim do arquivo. Por isso a planilha não pode ser interpretada enquanto chega: ela precisa ser baixada inteira antes de ser lida, na memória ou num arquivo temporário. O streaming serve para baixar em blocos para um arquivo temporário (`SpooledTemporaryFile`) sem ocupar muita memória, o que ajuda no analítico de 7,7 MB. **A ordem quem garante é a cadeia de tarefas**, não o streaming.
 
-### 13.4 Quando fazer
+### 13.4 Envio de todos os arquivos da data-base de uma vez
 
-É independente dos parsers e pode ser feita em qualquer momento depois da fase 1. Faz mais sentido junto da fase 5, quando o `tasks.py` passa a chamar o caminho novo, para mexer nele uma vez só.
+No admin, um formulário "Enviar data-base" recebe metodologia, UF, data-base e **vários arquivos no mesmo request** (campo de upload múltiplo do Django, com `allow_multiple_selected`). Ao enviar:
+
+1. **Cada arquivo é identificado pelo conteúdo**, não pelo nome, que muda conforme quem baixou. Nas planilhas do DNIT:
+   - **tipo:** os detectores atuais reconhecem SI, MA, MO e EQ pelo formato das linhas; o analítico tem "Custo Unitário de Referência" no cabeçalho;
+   - **sistema:** mão de obra e equipamentos trazem "Com desoneração" ou "Sem desoneração" no cabeçalho. Sem a marcação, o arquivo é onerado. Materiais são sempre NA;
+   - **UF e data-base:** o cabeçalho traz, por exemplo, "Distrito Federal - Julho/2023". Isso é conferido com o que foi preenchido no formulário.
+2. **Arquivos que o scraper não ingere** (Origem de Preços, Encargos Sociais) são ignorados e listados na mensagem de retorno.
+3. **Tudo ou nada:** se algum arquivo não for reconhecido, divergir da UF ou data-base informada, ou repetir um `SourceFile` existente (restrição `unique_file`), nada é gravado e o formulário mostra o problema de cada arquivo.
+4. Se tudo estiver certo, os `SourceFile` são criados (o upload para o S3 acontece no `save`, como hoje), e a cadeia ordenada do item 13.2 é enfileirada.
+
+O formulário só cria `SourceFile` com os campos que já existem, sem mudar a modelagem. A identificação pelo conteúdo é Python puro e fica em `parsers_sicro`, ao lado dos detectores. Assim ela já usa o leitor novo e ganha testes com as planilhas do caso de referência, incluindo as que devem ser ignoradas.
+
+### 13.5 Quando fazer
+
+A ordem e a trava (13.2) são independentes dos parsers. A identificação pelo conteúdo (13.4) depende do leitor da fase 2 e dos detectores das fases 3 e 4. Faz mais sentido fazer tudo junto da fase 5, quando o `tasks.py` passa a chamar o caminho novo, para mexer nele uma vez só.
