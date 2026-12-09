@@ -101,7 +101,7 @@ def test_unrecognized_and_non_xlsx_files():
         ]
     )
     assert [problem for _, problem in result.errors] == [
-        "só arquivos .xlsx são aceitos",
+        "só arquivos .xlsx e .pdf são aceitos",
         result.errors[1][1],
     ]
     assert "não foi possível ler" in result.errors[1][1]

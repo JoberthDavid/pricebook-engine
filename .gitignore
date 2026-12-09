@@ -26,3 +26,6 @@ api-composicoes-s3_accessKeys.csv
 # Logs
 *.log
 !.env.example
+
+# PDFs de teste dos casos de referência
+!ingestion/tests/reference_cases/**/*.pdf

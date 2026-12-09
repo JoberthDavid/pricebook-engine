@@ -4,7 +4,7 @@ Envio de todos os arquivos de uma data-base de uma vez (fase 9b).
 `plan_upload` identifica cada arquivo pelo conteúdo (parsers.registry
 .identify) e confere tudo antes de gravar qualquer coisa:
 
-- o arquivo é .xlsx e foi reconhecido;
+- o arquivo é .xlsx ou .pdf e foi reconhecido;
 - metodologia, UF e data-base do conteúdo batem com as informadas;
 - não há dois arquivos do mesmo tipo e sistema, nem no envio nem no
   banco (restrição unique_file do SourceFile).
@@ -51,8 +51,8 @@ def plan_upload(files, *, methodology: str, uf: str, data_base: date) -> UploadP
     plan = UploadPlan()
     for uploaded in files:
         name = uploaded.name
-        if not name.lower().endswith(".xlsx"):
-            plan.errors.append((name, "só arquivos .xlsx são aceitos"))
+        if not name.lower().endswith((".xlsx", ".pdf")):
+            plan.errors.append((name, "só arquivos .xlsx e .pdf são aceitos"))
             continue
         uploaded.seek(0)
         content = uploaded.read()

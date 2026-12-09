@@ -17,10 +17,21 @@ def all_parsers() -> list:
         SicroWorkmenParser,
     )
 
+    from parsers_sicro.pdf_synthetic import (
+        SicroCompositionsPdfParser,
+        SicroEquipmentPdfParser,
+        SicroMaterialsPdfParser,
+        SicroWorkmenPdfParser,
+    )
+
     return [
         SicroCompositionsParser(),
         SicroMaterialsParser(),
         SicroWorkmenParser(),
         SicroEquipmentParser(),
         SicroAnalyticParser(),
+        SicroCompositionsPdfParser(),
+        SicroMaterialsPdfParser(),
+        SicroWorkmenPdfParser(),
+        SicroEquipmentPdfParser(),
     ]

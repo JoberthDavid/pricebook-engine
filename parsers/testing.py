@@ -1,5 +1,5 @@
 """
-Gerador mínimo de .xlsx para os testes, só com a biblioteca padrão.
+Geradores mínimos de .xlsx e .pdf para os testes, só com a biblioteca padrão.
 
 O projeto não depende de nenhuma biblioteca que escreva planilhas (o
 openpyxl saiu na fase 7). Os testes precisam montar planilhas pequenas
@@ -129,3 +129,61 @@ def xlsx(rows: Iterable[Iterable[object]] | Mapping[str, Iterable[Iterable[objec
         archive.writestr("xl/_rels/workbook.xml.rels", _WORKBOOK_RELS.format(sheets="".join(relations)))
         archive.writestr("xl/styles.xml", _STYLES)
     return buffer.getvalue()
+
+
+# ----------------------------------------------------------------------
+# PDF
+# ----------------------------------------------------------------------
+
+
+def _pdf_text(value: str) -> str:
+    # Latin-1 (WinAnsi) cobre os acentos do português; parênteses e barra escapados.
+    return value.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def pdf(pages: Iterable[Iterable[tuple[float, float, str]]], *, font_size: float = 6) -> bytes:
+    """
+    Bytes de um PDF com texto em posições dadas, uma lista por página:
+    `(x, top, texto)`, com `top` medido do alto da página (como o
+    pdfplumber informa). Fonte Helvetica, página A4. Só para testes.
+    """
+    height = 841.92
+    objects: list[bytes] = []
+
+    def add(body: bytes) -> int:
+        objects.append(body)
+        return len(objects)
+
+    pages = [list(items) for items in pages]
+    font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+    # Cada página ocupa dois objetos (conteúdo e página); o objeto Pages vem depois deles.
+    pages_id = font + 2 * len(pages) + 1
+    page_ids = []
+    for items in pages:
+        stream = "".join(
+            f"BT /F1 {font_size} Tf {x:.2f} {height - top - font_size:.2f} Td ({_pdf_text(text)}) Tj ET\n"
+            for x, top, text in items
+        ).encode("latin-1")
+        content = add(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")
+        page_ids.append(
+            add(
+                b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 595.32 841.92] "
+                b"/Resources << /Font << /F1 %d 0 R >> >> /Contents %d 0 R >>" % (pages_id, font, content)
+            )
+        )
+    kids = " ".join(f"{i} 0 R" for i in page_ids).encode()
+    assert add(b"<< /Type /Pages /Kids [" + kids + b"] /Count %d >>" % len(page_ids)) == pages_id
+    catalog = add(b"<< /Type /Catalog /Pages %d 0 R >>" % pages_id)
+
+    out = io.BytesIO()
+    out.write(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(out.tell())
+        out.write(b"%d 0 obj\n" % number + body + b"\nendobj\n")
+    xref = out.tell()
+    out.write(b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1))
+    for offset in offsets:
+        out.write(b"%010d 00000 n \n" % offset)
+    out.write(b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, catalog, xref))
+    return out.getvalue()

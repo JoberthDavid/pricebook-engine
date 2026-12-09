@@ -40,7 +40,7 @@ def test_enum_members_and_text_are_the_same_key():
 
     assert registry.get("SC", "SI") is parser
     assert registry.get(Methodology.SICRO, FileType.SINTETICO) is parser
-    assert registry.available() == [("SC", "SI")]
+    assert registry.available() == [("SC", "SI", "xlsx")]
 
 
 def test_duplicate_is_refused():
@@ -57,7 +57,7 @@ def test_unsupported_lists_what_is_available():
         registry.get("SN", "AN")
 
     assert raised.value.methodology == "SN"
-    assert "disponíveis: SC/AN, SC/SI" in str(raised.value)
+    assert "disponíveis: SC/AN (xlsx), SC/SI (xlsx)" in str(raised.value)
 
 
 def test_unsupported_with_empty_registry():
@@ -70,11 +70,11 @@ def test_available_is_sorted_and_unregister_removes():
     registry.register(FakeParser("SC", "AN"))
     registry.register(FakeParser("SN", "SI"))
 
-    assert registry.available() == [("SC", "AN"), ("SC", "SI"), ("SN", "SI")]
+    assert registry.available() == [("SC", "AN", "xlsx"), ("SC", "SI", "xlsx"), ("SN", "SI", "xlsx")]
 
     registry.unregister("SC", "AN")
     registry.unregister("SC", "XX")  # inexistente: sem erro
-    assert registry.available() == [("SC", "SI"), ("SN", "SI")]
+    assert registry.available() == [("SC", "SI", "xlsx"), ("SN", "SI", "xlsx")]
 
 
 def test_object_without_contract_is_refused():
@@ -120,4 +120,27 @@ def test_identify_uses_the_first_identifier_that_recognizes():
 
 def test_identify_without_identifiers():
     assert registry.identify(b"...") is None
+
+
+def test_same_type_in_two_formats():
+    xlsx_parser, pdf_parser = FakeParser("SC", "SI"), FakeParser("SC", "SI")
+    pdf_parser.file_format = "pdf"
+    registry.register(xlsx_parser)
+    registry.register(pdf_parser)
+
+    assert registry.get("SC", "SI") is xlsx_parser
+    assert registry.get("SC", "SI", "pdf") is pdf_parser
+    assert registry.available() == [("SC", "SI", "pdf"), ("SC", "SI", "xlsx")]
+    with pytest.raises(registry.UnsupportedFileType, match="formato pdf"):
+        registry.get("SC", "AN", "pdf")
+
+
+def test_format_detection():
+    from parsers import formats
+    from parsers.testing import xlsx
+
+    assert formats.detect(xlsx([["a"]])) == "xlsx"
+    assert formats.detect(b"%PDF-1.7\n...") == "pdf"
+    assert formats.detect(b"texto qualquer") is None
+    assert formats.detect(b"") is None
 

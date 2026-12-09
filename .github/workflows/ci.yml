@@ -40,7 +40,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.10"
-      - run: pip install pytest==8.4.2 python-calamine==0.8.3
+      - run: pip install pytest==8.4.2 python-calamine==0.8.3 pdfplumber==0.11.10
       - run: pytest structures/tests parsers/tests parsers_sicro/tests tests
 
   unit:

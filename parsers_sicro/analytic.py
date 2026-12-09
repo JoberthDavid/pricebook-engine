@@ -39,6 +39,7 @@ import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from parsers import formats
 from parsers.base import ParseContext
 from parsers.readers import get_reader
 from parsers_sicro import layout
@@ -98,6 +99,7 @@ class _OpenComposition:
 class SicroAnalyticParser:
     methodology = Methodology.SICRO
     type_file = FileType.ANALITICO
+    file_format = formats.XLSX
 
     def parse(self, content: bytes, context: ParseContext) -> ParseResult:
         reader = get_reader()

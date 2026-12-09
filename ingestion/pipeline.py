@@ -1,7 +1,7 @@
 """
 Caminho novo de processamento: parser registrado + gravação.
 
-    bytes do arquivo ──▶ registry.get(...).parse() ──▶ ParseResult
+    bytes do arquivo ──▶ formato (xlsx/pdf) ──▶ registry.get(...).parse() ──▶ ParseResult
                                                        │ erros? recusa, nada é gravado
                                                        ▼
                                    transaction.atomic(): writers ──▶ banco
@@ -19,7 +19,7 @@ from django.db import transaction
 
 from core.models import SourceFile
 from ingestion import writers
-from parsers import registry
+from parsers import formats, registry
 from parsers.base import ParseContext
 from structures.graph import CompositionGraph
 from structures.result import ParseIssue, ParseResult
@@ -63,7 +63,12 @@ class IngestReport:
 
 
 def parse(content: bytes, source_file: SourceFile) -> ParseResult:
-    parser = registry.get(source_file.methodology, source_file.type_file)
+    file_format = formats.detect(content)
+    if file_format is None:
+        raise IngestionRefused(
+            source_file, (ParseIssue.error("o arquivo não é xlsx nem PDF (conteúdo não reconhecido)"),)
+        )
+    parser = registry.get(source_file.methodology, source_file.type_file, file_format)
     context = ParseContext(
         methodology=source_file.methodology,
         type_file=source_file.type_file,
@@ -121,9 +126,8 @@ def _ingest_analytic(result: ParseResult, source_file: SourceFile) -> IngestRepo
 
 def process(content: bytes, source_file: SourceFile) -> IngestReport:
     """Lê, confere e grava. Registra no log o relatório ou os erros."""
-    result = parse(content, source_file)
     try:
-        report = ingest(result, source_file)
+        report = ingest(parse(content, source_file), source_file)
     except IngestionRefused as refused:
         logger.error("%s", refused)
         for issue in refused.issues[:LOGGED_ISSUES]:

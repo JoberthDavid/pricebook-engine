@@ -58,7 +58,10 @@ def test_contract_and_registration_list():
     parser = SicroCompositionsParser()
     assert isinstance(parser, Parser)
     assert (parser.methodology, parser.type_file) == ("SC", "SI")
-    assert [p.type_file for p in all_parsers()] == ["SI", "MA", "MO", "EQ", "AN"]
+    assert [(p.type_file, p.file_format) for p in all_parsers()] == [
+        ("SI", "xlsx"), ("MA", "xlsx"), ("MO", "xlsx"), ("EQ", "xlsx"), ("AN", "xlsx"),
+        ("SI", "pdf"), ("MA", "pdf"), ("MO", "pdf"), ("EQ", "pdf"),
+    ]
 
 
 # ----------------------------------------------------------------------

@@ -124,9 +124,17 @@ class SourceFileTests(TestCase):
             "teste.xlsx",
         )
 
-    def test_invalid_file_extension_is_rejected(self):
+    def test_pdf_extension_is_valid(self):
+        # Anos em que o SICRO só foi publicado em PDF (migration 0002).
         source_file = create_source_file(
             source_file="teste.pdf",
+        )
+
+        source_file.full_clean()
+
+    def test_invalid_file_extension_is_rejected(self):
+        source_file = create_source_file(
+            source_file="teste.csv",
         )
 
         with self.assertRaises(ValidationError):

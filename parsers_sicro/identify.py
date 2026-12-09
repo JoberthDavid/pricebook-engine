@@ -1,7 +1,8 @@
 """
 Identificação de uma planilha do SICRO pelo conteúdo (fase 9b).
 
-Usa só o cabeçalho, as primeiras linhas da primeira planilha:
+Usa só o cabeçalho: as primeiras linhas da primeira planilha (xlsx) ou da
+primeira página (PDF):
 
 - metodologia: o título "SISTEMA DE CUSTOS REFERENCIAIS DE OBRAS - SICRO";
 - tipo: o analítico tem "Custo Unitário de Referência"; os sintéticos são
@@ -24,6 +25,7 @@ import re
 import unicodedata
 from datetime import date
 
+from parsers import formats
 from parsers.base import Identification
 from parsers.readers import get_reader
 from structures.choices import (
@@ -123,7 +125,8 @@ def _synthetic_parsers():
     return (SicroCompositionsParser(), SicroMaterialsParser(), SicroWorkmenParser(), SicroEquipmentParser())
 
 
-def identify(content: bytes) -> Identification | None:
+def _xlsx_header(content: bytes):
+    """Texto do cabeçalho, nome da primeira planilha e tipo pelo detector de linha."""
     sheet_reader = get_reader()
     sheets = sheet_reader.sheet_names(content)
     rows = []
@@ -131,14 +134,54 @@ def identify(content: bytes) -> Identification | None:
         if row.number > HEADER_ROWS:
             break
         rows.append(row)
+    header = " | ".join(str(c) for row in rows for c in row.cells if isinstance(c, str) and c.strip())
+    synthetic = next(
+        (str(p.type_file) for p in _synthetic_parsers() if any(p.is_data_row(row.cells) for row in rows)),
+        None,
+    )
+    return header, (sheets[0] if sheets else ""), synthetic
 
-    header = fold(" | ".join(str(c) for row in rows for c in row.cells if isinstance(c, str) and c.strip()))
+
+_PDF_CODES = (
+    (re.compile(r"\d{7}"), "SI"),
+    (re.compile(r"M\d{4}"), "MA"),
+    (re.compile(r"P\d{4}"), "MO"),
+    (re.compile(r"[EA]\d{4}"), "EQ"),
+)
+
+
+def _pdf_header(content: bytes):
+    """O mesmo, para PDF: texto da primeira página e tipo pelo código da primeira linha de dados."""
+    from parsers.readers import pdf
+
+    lines = next(pdf.iter_pages(content, last=1), [])
+    header = " | ".join(line.text for line in lines[:HEADER_ROWS])
+    synthetic = None
+    for line in lines:
+        first = line.words[0]
+        if first.x0 >= 50:
+            continue
+        synthetic = next((t for pattern, t in _PDF_CODES if pattern.fullmatch(first.text)), None)
+        if synthetic:
+            break
+    return header, "", synthetic
+
+
+def identify(content: bytes) -> Identification | None:
+    file_format = formats.detect(content)
+    if file_format == formats.PDF:
+        raw_header, sheet, synthetic = _pdf_header(content)
+    elif file_format == formats.XLSX:
+        raw_header, sheet, synthetic = _xlsx_header(content)
+    else:
+        return None
+    header = fold(raw_header)
 
     if PRICE_ORIGIN_MARKER in header:
         return Identification(SICRO, report="Origem de Preços", ignored="o sistema não ingere o relatório de Origem de Preços")
     if SICRO_BANNER not in header:
         return None
-    if SOCIAL_CHARGES_MARKER in header or (sheets and fold(sheets[0]) == "encargos"):
+    if SOCIAL_CHARGES_MARKER in header or fold(sheet) == "encargos":
         return Identification(SICRO, report="Encargos Sociais", ignored="o sistema não ingere o relatório de Encargos Sociais")
 
     uf_match = _UF.search(header)
@@ -146,17 +189,7 @@ def identify(content: bytes) -> Identification | None:
     uf = _UF_BY_FOLDED[uf_match.group(1)] if uf_match else None
     data_base = date(int(date_match.group(2)), MONTHS.index(date_match.group(1)) + 1, 1) if date_match else None
 
-    if ANALYTIC_MARKER in header:
-        type_file = ANALITICO
-    else:
-        type_file = next(
-            (
-                str(parser.type_file)
-                for parser in _synthetic_parsers()
-                if any(parser.is_data_row(row.cells) for row in rows)
-            ),
-            None,
-        )
+    type_file = ANALITICO if ANALYTIC_MARKER in header else synthetic
     if type_file is None:
         return Identification(SICRO, uf=uf, data_base=data_base, report="relatório do SICRO não reconhecido")
 
@@ -165,11 +198,14 @@ def identify(content: bytes) -> Identification | None:
     else:
         type_system = DESONERADO if WITH_RELIEF in header else ONERADO
 
+    report = REPORT_NAMES[type_file] + (" com desoneração" if type_system == DESONERADO else "")
+    if file_format == formats.PDF:
+        report += " (PDF)"
     return Identification(
         SICRO,
         type_file=type_file,
         type_system=type_system,
         uf=uf,
         data_base=data_base,
-        report=REPORT_NAMES[type_file] + (" com desoneração" if type_system == DESONERADO else ""),
+        report=report,
     )

@@ -26,6 +26,7 @@ import re
 from collections.abc import Iterable
 from decimal import Decimal, InvalidOperation
 
+from parsers import formats
 from parsers.base import ParseContext
 from parsers.readers import Row, get_reader
 from parsers_sicro import layout
@@ -86,6 +87,7 @@ def text(value: object) -> str | None:
 
 class SicroSyntheticParser:
     methodology = Methodology.SICRO
+    file_format = formats.XLSX
     layout: layout.SyntheticLayout
 
     @property
