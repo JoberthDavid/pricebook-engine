@@ -2,7 +2,7 @@
   "description": "SICRO DF 07/2023: sintéticos de composições, materiais, mão de obra e equipamentos (sem e com desoneração) e analítico de composições",
   "notes": [
     "Planilhas publicadas pelo DNIT, renomeadas. Nomes originais: Relatório Sintético de Composições de Custos (SI), de Materiais (MA), de Mão de Obra (MO-ON) e com desoneração (MO-DS), de Equipamentos (EQ-ON) e com desoneração (EQ-DS); Relatório Analítico de Composições de Custos (AN).",
-    "Ficam de fora os relatórios de Origem de Preços e de Encargos Sociais, que o scraper não ingere.",
+    "Ficam de fora os relatórios de Origem de Preços e de Encargos Sociais, que o sistema não ingere.",
     "SI e AN são os relatórios sem desoneração (ON). MA usa NA porque materiais não têm desoneração; o código grava os valores de materiais como NA de qualquer forma.",
     "EQ-ON e EQ-DS têm 14 códigos em linhas duplicadas (530 linhas, 508 códigos únicos). As duplicatas estão na planilha original."
   ],

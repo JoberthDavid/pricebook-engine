@@ -1,13 +1,13 @@
 # Arquitetura proposta: parser plugável e estruturas de dados
 
 > **Status:** proposta para avaliação. Ainda nada foi implementado.
-> **Objetivo do documento:** servir de referência para a refatoração da ingestão de planilhas do scraper (substituição do pandas).
+> **Objetivo do documento:** servir de referência para a refatoração da ingestão de planilhas no pricebook-engine, a versão em refatoração do [scraper](https://github.com/JoberthDavid/scraper) (substituição do pandas).
 
 ---
 
 ## 1. Contexto
 
-O scraper recebe planilhas de sistemas de custos (hoje só SICRO), interpreta o conteúdo e grava no banco os itens, as descrições, as composições, os insumos e os valores monetários. O caminho atual é:
+O sistema recebe planilhas de sistemas de custos (hoje só SICRO), interpreta o conteúdo e grava no banco os itens, as descrições, as composições, os insumos e os valores monetários. O caminho atual é:
 
 ```
 SourceFile (admin) ─▶ tasks.process_file_in_background (Celery)
@@ -49,7 +49,7 @@ A leitura, a interpretação, a validação e a gravação estão misturadas em 
 6. **Sem pandas nem numpy.** Uma única biblioteca, pequena, para ler o arquivo.
 7. **Comportamento idêntico ao atual**, garantido por testes de referência durante a migração.
 
-Fora do escopo desta refatoração: mudar os models existentes, a API REST e o fluxo S3/Celery. A modelagem do banco do scraper fica exatamente como está, sem nenhuma migration nova: só a leitura e o processamento das planilhas mudam. O `tasks.py` só troca a chamada.
+Fora do escopo desta refatoração: mudar os models existentes, a API REST e o fluxo S3/Celery. A modelagem do banco fica exatamente como está, sem nenhuma migration nova: só a leitura e o processamento das planilhas mudam. O `tasks.py` só troca a chamada.
 
 ---
 
@@ -476,7 +476,7 @@ def ingest(result: ParseResult, source_file: SourceFile) -> IngestReport:
 - Os `bulk_create(..., ignore_conflicts=True)` atuais são mantidos para não mudar o comportamento.
 - `tasks.process_file_in_background` passa a registrar o relatório (erros ou contagens) no log, e o `status` só vira `True` se a ingestão terminar.
 
-> **D5 (descartada):** a proposta era acrescentar ao `SourceFile` um campo `processing_report` (JSON) e um status com mais estados. A modelagem do banco do scraper fica como está, então o relatório vai para o log e o `status` continua booleano.
+> **D5 (descartada):** a proposta era acrescentar ao `SourceFile` um campo `processing_report` (JSON) e um status com mais estados. A modelagem do banco fica como está, então o relatório vai para o log e o `status` continua booleano.
 
 ---
 
@@ -613,7 +613,7 @@ No admin, um formulário "Enviar data-base" recebe metodologia, UF, data-base e 
    - **tipo:** os detectores atuais reconhecem SI, MA, MO e EQ pelo formato das linhas; o analítico tem "Custo Unitário de Referência" no cabeçalho;
    - **sistema:** mão de obra e equipamentos trazem "Com desoneração" ou "Sem desoneração" no cabeçalho. Sem a marcação, o arquivo é onerado. Materiais são sempre NA;
    - **UF e data-base:** o cabeçalho traz, por exemplo, "Distrito Federal - Julho/2023". Isso é conferido com o que foi preenchido no formulário.
-2. **Arquivos que o scraper não ingere** (Origem de Preços, Encargos Sociais) são ignorados e listados na mensagem de retorno.
+2. **Arquivos que o sistema não ingere** (Origem de Preços, Encargos Sociais) são ignorados e listados na mensagem de retorno.
 3. **Tudo ou nada:** se algum arquivo não for reconhecido, divergir da UF ou data-base informada, ou repetir um `SourceFile` existente (restrição `unique_file`), nada é gravado e o formulário mostra o problema de cada arquivo.
 4. Se tudo estiver certo, os `SourceFile` são criados (o upload para o S3 acontece no `save`, como hoje), e a cadeia ordenada do item 13.2 é enfileirada.
 

@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.db import models
 from django.core.validators import FileExtensionValidator
+from django.urls import reverse
 
 from core.usefuls.choices import *
 
@@ -72,7 +73,10 @@ class SourceFile(models.Model):
         return str(self.format_data_base())
 
     def get_absolute_url(self):
-        return '/scraper/%i/' % self.pk
+        # Registro na API (rota "arquivos-base" do api/urls.py). Usado pelo
+        # botão "Ver no site" do admin. Antes apontava para /scraper/<id>/,
+        # que não tinha rota e levava a 404.
+        return reverse('SourceFile-detail', args=[self.pk])
     
 
 class Unit(models.Model):

@@ -20,6 +20,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError
 from django.test import TestCase
+from django.urls import resolve
 
 from core.models import (
     SourceFile,
@@ -247,10 +248,10 @@ class SourceFileModelTests(TestCase):
     def test_get_absolute_url(self):
         source_file = create_source_file()
 
-        self.assertEqual(
-            source_file.get_absolute_url(),
-            f"/scraper/{source_file.pk}/",
-        )
+        url = source_file.get_absolute_url()
+
+        self.assertEqual(url, f"/arquivos-base/{source_file.pk}/")
+        self.assertEqual(resolve(url).url_name, "SourceFile-detail")
 
     def test_unique_source_file_constraint(self):
         """
