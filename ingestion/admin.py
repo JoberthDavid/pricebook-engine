@@ -14,9 +14,8 @@ from django.http import HttpRequest
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
-from django.utils.translation import ngettext
-
 from django.utils.html import format_html
+from django.utils.translation import ngettext
 
 from core.models import IngestionRun, SourceFile
 from ingestion import upload

@@ -21,6 +21,7 @@ from ingestion.tests.test_pipeline import (
     source_file,
     xlsx,
 )
+from ingestion.tests.test_upload import TEST_STORAGES
 
 pytest.importorskip("python_calamine")
 
@@ -39,7 +40,7 @@ def test_successful_processing_is_recorded():
 @pytest.mark.django_db
 def test_refusal_is_recorded_with_item_and_location_and_history_is_kept():
     sf = source_file("MA", "NA")
-    bad = xlsx([["M0798", "Apoio de neoprene", "dm³", "R$ 5"], ["M0799", "Isopor", "m³", 1]])
+    bad = xlsx([["M0799", "Isopor", "m³", 1], ["M0798", "Apoio de neoprene", "dm³", "R$ 5"]])
 
     with pytest.raises(pipeline.IngestionRefused):
         pipeline.process(bad, sf)
@@ -49,7 +50,7 @@ def test_refusal_is_recorded_with_item_and_location_and_history_is_kept():
     assert (refused.outcome, refused.errors, ok.outcome) == ("RE", 1, "OK")
     (issue,) = refused.issues.all()
     assert (issue.action, issue.item_kind, issue.code) == ("RE", "MA", "M0798")
-    assert ", linha 1" in issue.location
+    assert ", linha 2" in issue.location
     # O último processamento do arquivo não tem problema: nada fica "atual".
     assert not IngestionIssue.current().exists()
 
@@ -93,7 +94,8 @@ def test_unexpected_failure_is_recorded():
 
 
 @pytest.mark.django_db
-def test_admin_filters_items_with_problems(admin_client):
+def test_admin_filters_items_with_problems(admin_client, settings):
+    settings.STORAGES = TEST_STORAGES
     sf = source_file("SI")
     pipeline.process(xlsx(SI_ROWS), sf)
     run = IngestionRun.objects.create(source_file=sf, outcome="PA")

@@ -13,8 +13,8 @@ from __future__ import annotations
 import io
 from unittest import mock
 
-from ingestion import tasks
 from core.models import SourceFile
+from ingestion import tasks
 from ingestion.reference.cases import ReferenceCase
 
 
