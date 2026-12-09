@@ -530,7 +530,7 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 | 7 | Remoção do caminho antigo: `processing_file.py`, `data_structure.py`, validadores baseados em pandas | pandas, numpy, openpyxl\* e xlrd fora do `requirements.txt` |
 | 8 (opcional) | `tree.py`, `parsers_sinapi` | — |
 | 9a | Ordem de processamento por data-base (seção 13.2): tarefa `process_data_base`, trava, verificação no analítico, ação "Processar data-base" | **Concluída.** Analítico recusado sem os quatro sintéticos processados; ordem do caso `df-2023-07` testada |
-| 9b | Envio de todos os arquivos num só request, com identificação pelo conteúdo (seção 13.4) | Formulário no admin, tudo ou nada, enfileirando a data-base |
+| 9b | Envio de todos os arquivos num só request, com identificação pelo conteúdo (seção 13.4) | **Concluída.** "Enviar data-base" no admin; os 10 relatórios de DF 07/2023 identificados (7 ingeridos, 3 ignorados) |
 
 \* O openpyxl só sai se o calamine ficar como leitor único; a reserva pode ser dispensada na fase 7.
 
@@ -613,7 +613,9 @@ No admin, um formulário "Enviar data-base" recebe metodologia, UF, data-base e 
 3. **Tudo ou nada:** se algum arquivo não for reconhecido, divergir da UF ou data-base informada, ou repetir um `SourceFile` existente (restrição `unique_file`), nada é gravado e o formulário mostra o problema de cada arquivo.
 4. Se tudo estiver certo, os `SourceFile` são criados (o upload para o S3 acontece no `save`, como hoje), e a cadeia ordenada do item 13.2 é enfileirada.
 
-O formulário só cria `SourceFile` com os campos que já existem, sem mudar a modelagem. A identificação pelo conteúdo é Python puro e fica em `parsers_sicro`, ao lado dos detectores. Assim ela já usa o leitor novo e ganha testes com as planilhas do caso de referência, incluindo as que devem ser ignoradas.
+O formulário só cria `SourceFile` com os campos que já existem, sem mudar a modelagem. A identificação pelo conteúdo é Python puro e fica em `parsers_sicro/identify.py`, ao lado dos detectores, e chega à `ingestion` pelo registro do núcleo (`parsers.registry.identify`), como os parsers. Assim ela já usa o leitor novo e ganha testes com as planilhas do caso de referência, incluindo as que devem ser ignoradas.
+
+> **Implementado (fase 9b):** botão "Enviar data-base" na lista de arquivos do admin (`ingestion/admin.py`, `ingestion/upload.py`). A UF e a data-base informadas são conferidas com o cabeçalho de cada arquivo; o mês vai no formato MM/AAAA.
 
 ### 13.5 Quando fazer
 

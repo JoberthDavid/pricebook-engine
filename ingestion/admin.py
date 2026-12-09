@@ -1,17 +1,25 @@
 """
-Admin do SourceFile: upload das planilhas e ação "Processar arquivo".
+Admin do SourceFile: upload das planilhas, envio de uma data-base inteira
+("Enviar data-base") e as ações "Processar data-base" e "Processar arquivo".
 
 Movido de core/admin.py. O model continua no core, então no admin ele
 aparece na mesma seção de antes. O título do site é definido em
 core/admin.py.
 """
 
+from django.conf import settings
 from django.contrib import admin, messages
+from django.db import transaction
 from django.db.models import QuerySet
 from django.http import HttpRequest
+from django.shortcuts import redirect
+from django.template.response import TemplateResponse
+from django.urls import path, reverse
 from django.utils.translation import ngettext
 
 from core.models import SourceFile
+from ingestion import upload
+from ingestion.forms import DataBaseUploadForm
 from ingestion.tasks import process_data_base, process_file_in_background
 
 
@@ -21,6 +29,60 @@ class SourceFileAdmin(admin.ModelAdmin):
     order_by = 'data_base'
     date_hierarchy = 'data_base'
     actions = ['process_data_bases', 'process_file',]
+    change_list_template = "admin/core/sourcefile/change_list.html"
+
+    # ------------------------------------------------------------------
+    # Enviar data-base: vários arquivos num só request (fase 9b)
+    # ------------------------------------------------------------------
+
+    def get_urls(self):
+        custom = [
+            path(
+                "enviar-data-base/",
+                self.admin_site.admin_view(self.upload_data_base_view),
+                name="core_sourcefile_upload_data_base",
+            ),
+        ]
+        return custom + super().get_urls()
+
+    def upload_data_base_view(self, request: HttpRequest):
+        if not self.has_add_permission(request):
+            return redirect(reverse("admin:core_sourcefile_changelist"))
+
+        plan = None
+        form = DataBaseUploadForm(request.POST or None, request.FILES or None)
+        if request.method == "POST" and form.is_valid():
+            data = form.cleaned_data
+            plan = upload.plan_upload(
+                data["files"],
+                methodology=data["methodology"],
+                uf=data["uf"],
+                data_base=data["data_base"],
+                reader=getattr(settings, "PRICEBOOK_READER", "calamine"),
+            )
+            if plan.ok:
+                with transaction.atomic():
+                    created = upload.create_source_files(plan, uf=data["uf"])
+                    methodology, data_base = data["methodology"], data["data_base"].isoformat()
+                    transaction.on_commit(lambda: process_data_base.delay(methodology, data_base))
+                text = ngettext(
+                    "%(count)d arquivo enviado para %(base)s; a data-base está em processamento.",
+                    "%(count)d arquivos enviados para %(base)s; a data-base está em processamento.",
+                    len(created),
+                ) % {"count": len(created), "base": f"{data['methodology']} {data['uf']} {data['data_base']:%m/%Y}"}
+                if plan.ignored:
+                    text += " Ignorados: " + "; ".join(f"{name} ({reason})" for name, reason in plan.ignored) + "."
+                self.message_user(request, text, messages.SUCCESS)
+                return redirect(reverse("admin:core_sourcefile_changelist"))
+
+        context = {
+            **self.admin_site.each_context(request),
+            "opts": self.model._meta,
+            "title": "Enviar data-base",
+            "form": form,
+            "plan": plan,
+        }
+        return TemplateResponse(request, "admin/core/sourcefile/upload_data_base.html", context)
 
     def select_object(self, queryset: QuerySet) -> SourceFile:
         return queryset.filter(status=False).first()

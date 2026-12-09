@@ -8,9 +8,17 @@ daquele tipo passa a falhar com `UnsupportedFileType`.
 
 from __future__ import annotations
 
-from parsers.base import Parser
+from collections.abc import Callable
+
+from parsers.base import Identification, Parser
 
 _registry: dict[tuple[str, str], Parser] = {}
+
+# Funções que reconhecem um arquivo pelo conteúdo, uma por metodologia.
+# Recebem os bytes e o nome do leitor; devolvem None se o arquivo não é
+# da metodologia delas.
+Identifier = Callable[[bytes, str], "Identification | None"]
+_identifiers: list[Identifier] = []
 
 
 class DuplicateParser(ValueError):
@@ -50,3 +58,18 @@ def get(methodology: str, type_file: str) -> Parser:
 
 def available() -> list[tuple[str, str]]:
     return sorted(_registry)
+
+
+def register_identifier(identifier: Identifier) -> None:
+    if identifier not in _identifiers:
+        _identifiers.append(identifier)
+
+
+def identify(content: bytes, reader: str = "calamine") -> Identification | None:
+    """A identificação da primeira metodologia que reconhecer o arquivo."""
+    for identifier in _identifiers:
+        found = identifier(content, reader)
+        if found is not None:
+            return found
+    return None
+

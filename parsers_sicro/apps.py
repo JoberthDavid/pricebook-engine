@@ -9,5 +9,8 @@ class ParsersSicroConfig(AppConfig):
         from parsers import registry
         from parsers_sicro import all_parsers
 
+        from parsers_sicro.identify import identify
+
         for parser in all_parsers():
             registry.register(parser)
+        registry.register_identifier(identify)

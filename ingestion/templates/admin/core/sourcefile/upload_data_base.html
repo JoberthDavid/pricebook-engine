@@ -1,0 +1,47 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Início</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url 'admin:core_sourcefile_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; {{ title }}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>Envie todos os relatórios de uma data-base. Cada arquivo é identificado pelo conteúdo, e nada é gravado se algum deles tiver problema. Depois do envio, os sintéticos são processados antes do analítico.</p>
+
+  {% if plan and plan.errors %}
+    <p class="errornote">Nenhum arquivo foi gravado. Corrija os problemas abaixo e envie de novo.</p>
+    <ul class="errorlist">
+      {% for name, problem in plan.errors %}
+        <li>{% if name %}<strong>{{ name }}</strong>: {% endif %}{{ problem }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if plan and plan.ignored %}
+    <p>Ignorados:</p>
+    <ul>
+      {% for name, reason in plan.ignored %}<li><strong>{{ name }}</strong>: {{ reason }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+
+  <form method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}
+    <fieldset class="module aligned">
+      {% for field in form %}
+        <div class="form-row">
+          {{ field.errors }}
+          {{ field.label_tag }} {{ field }}
+          {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </fieldset>
+    <div class="submit-row">
+      <input type="submit" value="Enviar e processar" class="default">
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -20,6 +20,12 @@ Cada app cuida de um domínio:
 
 As dependências entre os apps são verificadas por `tests/test_architecture.py`.
 
+## Envio das planilhas
+
+No admin, a lista de arquivos de origem tem o botão **Enviar data-base**. Nele, informe metodologia, UF e mês e selecione todos os relatórios da data-base de uma vez. O tipo de cada arquivo e o sistema (com ou sem desoneração) são lidos do conteúdo; Encargos Sociais e Origem de Preços podem ir junto e são ignorados. Se algum arquivo tiver problema (UF ou mês diferentes, repetido, não reconhecido), nada é gravado. Depois do envio, a data-base é processada em ordem: sintéticos primeiro, analítico por último.
+
+A ação **Processar data-base** faz o mesmo para arquivos já enviados. A ação **Processar arquivo** processa um arquivo só; um analítico é recusado enquanto os quatro sintéticos da data-base não estiverem processados.
+
 ## Configuração
 
 Crie um `.env` a partir do `.env.example`. As variáveis obrigatórias são `SECRET_KEY`, as quatro `AWS_*` e `REDIS_URL`.

@@ -23,6 +23,7 @@ class FakeParser:
 @pytest.fixture(autouse=True)
 def isolated_registry(monkeypatch):
     monkeypatch.setattr(registry, "_registry", {})
+    monkeypatch.setattr(registry, "_identifiers", [])
 
 
 def test_register_and_get():
@@ -94,3 +95,29 @@ def test_parser_receives_context():
 
     assert result.ok and result.type_file == "SI"
     assert context.sheet_name is None
+
+
+def test_identify_uses_the_first_identifier_that_recognizes():
+    from parsers.base import Identification
+
+    seen = []
+
+    def not_mine(content, reader):
+        seen.append(("not_mine", reader))
+        return None
+
+    def mine(content, reader):
+        seen.append(("mine", reader))
+        return Identification("SC", type_file="SI")
+
+    registry.register_identifier(not_mine)
+    registry.register_identifier(mine)
+    registry.register_identifier(mine)  # repetido: ignorado
+
+    assert registry.identify(b"...", "openpyxl") == Identification("SC", type_file="SI")
+    assert seen == [("not_mine", "openpyxl"), ("mine", "openpyxl")]
+
+
+def test_identify_without_identifiers():
+    assert registry.identify(b"...") is None
+

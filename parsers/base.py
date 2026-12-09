@@ -35,6 +35,28 @@ class Parser(Protocol):
     def parse(self, content: bytes, context: ParseContext) -> ParseResult: ...
 
 
+@dataclass(frozen=True, slots=True)
+class Identification:
+    """
+    O que o conteúdo de um arquivo diz sobre ele (fase 9b): metodologia,
+    tipo, sistema, UF e data-base. `ignored` explica um arquivo
+    reconhecido que o sistema não ingere (por exemplo, Encargos Sociais).
+    Campos que o arquivo não informa ficam `None`.
+    """
+
+    methodology: str | None
+    type_file: str | None = None
+    type_system: str | None = None
+    uf: str | None = None
+    data_base: date | None = None
+    report: str = ""  # nome do relatório, para mensagens
+    ignored: str | None = None
+
+    @property
+    def ingestible(self) -> bool:
+        return self.ignored is None and self.type_file is not None
+
+
 class ReadError(Exception):
     """O arquivo não pôde ser lido (corrompido, formato desconhecido…)."""
 
