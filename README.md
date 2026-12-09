@@ -32,11 +32,20 @@ Crie um `.env` a partir do `.env.example`. As variáveis obrigatórias são `SEC
 
 ## Execução
 
+Para desenvolver, um comando sobe o worker do Celery e o servidor do Django juntos (Ctrl+C encerra os dois). Ele ativa o `.venv` e confere se o Redis do `REDIS_URL` está rodando:
+
 ```bash
-pip install -r requirements.txt
-python manage.py runserver
-celery -A config worker --loglevel=info   # em outro terminal
+./scripts/dev.sh
 ```
+
+Ou, em dois terminais:
+
+```bash
+python manage.py runserver
+celery -A config worker --loglevel=info
+```
+
+O worker não recarrega o código sozinho: depois de mudar parsers ou a ingestão, encerre e rode de novo.
 
 Em produção (Railway), os processos estão no `Procfile`. O processo `web` aplica as migrations (`migrate`) antes de subir o servidor.
 
