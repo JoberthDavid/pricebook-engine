@@ -18,7 +18,7 @@ from datetime import date
 
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import resolve
 
@@ -276,21 +276,30 @@ class SourceFileModelTests(TestCase):
                 uf=DISTRITO_FEDERAL,
             )
 
-    def test_same_data_base_can_have_different_type_system(self):
-        source_onerado = create_source_file(
-            type_system=ONERADO,
-            type_file=ANALITICO,
-        )
+    def test_synthetic_can_have_different_type_system_and_uf(self):
+        onerado = create_source_file(type_system=ONERADO, type_file=SINTETICO)
+        desonerado = create_source_file(type_system=DESONERADO, type_file=SINTETICO)
+        outra_uf = create_source_file(type_system=ONERADO, type_file=SINTETICO, uf=DISTRITO_FEDERAL)
 
-        source_desonerado = create_source_file(
-            type_system=DESONERADO,
-            type_file=ANALITICO,
-        )
+        self.assertEqual(len({onerado.pk, desonerado.pk, outra_uf.pk}), 3)
 
-        self.assertNotEqual(
-            source_onerado.pk,
-            source_desonerado.pk,
-        )
+    def test_synthetic_is_unique_per_uf_type_system_and_type_file(self):
+        create_source_file(type_file=SINTETICO)
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                create_source_file(type_file=SINTETICO, file_name="outro.xlsx")
+
+    def test_one_analytic_per_data_base_regardless_of_uf_and_type_system(self):
+        """O analítico é a estrutura do mês, igual em todas as UFs e nos dois sistemas."""
+        create_source_file(type_system=ONERADO, type_file=ANALITICO)
+
+        for other in ({"type_system": DESONERADO}, {"uf": DISTRITO_FEDERAL}):
+            with self.assertRaises(IntegrityError):
+                with transaction.atomic():
+                    create_source_file(type_file=ANALITICO, **other)
+
+        create_source_file(type_file=ANALITICO, data_base=date(2023, 8, 1))  # outro mês: ok
 
     def test_same_data_base_can_have_different_type_file(self):
         source_analitico = create_source_file(
