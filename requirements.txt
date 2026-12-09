@@ -6,6 +6,9 @@ django-cors-headers==4.9.0
 
 # Celery e Redis
 celery==5.4.0
+# O celery aceita kombu<6; sem fixar, o pip instala o kombu mais novo
+# (5.7+), que exige redis>=6.1 e recusa o redis 5.0.8.
+kombu==5.4.2
 redis==5.0.8
 
 # AWS / S3
