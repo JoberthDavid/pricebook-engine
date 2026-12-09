@@ -7,12 +7,12 @@ gravado em expected.json.gz.
 
 Variáveis de ambiente:
 
-- SCRAPER_REFERENCE_FILES: pasta com as planilhas que não estão no
+- PRICEBOOK_REFERENCE_FILES: pasta com as planilhas que não estão no
   repositório, organizada como <pasta>/<nome do caso>/<arquivo>.xlsx.
-- SCRAPER_REFERENCE_UPDATE=1: em vez de comparar, grava (ou regrava) o
+- PRICEBOOK_REFERENCE_UPDATE=1: em vez de comparar, grava (ou regrava) o
   expected.json.gz. Use só com o código cujo comportamento é a
   referência. Hoje, isso é o caminho antigo, com pandas.
-- SCRAPER_REFERENCE_STRICT=1: planilha ou referência ausente faz o teste
+- PRICEBOOK_REFERENCE_STRICT=1: planilha ou referência ausente faz o teste
   falhar em vez de ser ignorado.
 
 O passo a passo está em ingestion/tests/reference_cases/README.md.
@@ -27,8 +27,8 @@ import pytest
 from ingestion.reference import compare
 from ingestion.reference.cases import CASES_DIR, FILES_ENV, discover_cases
 
-UPDATE = os.environ.get("SCRAPER_REFERENCE_UPDATE") == "1"
-STRICT = os.environ.get("SCRAPER_REFERENCE_STRICT") == "1"
+UPDATE = os.environ.get("PRICEBOOK_REFERENCE_UPDATE") == "1"
+STRICT = os.environ.get("PRICEBOOK_REFERENCE_STRICT") == "1"
 
 CASES = discover_cases()
 
@@ -57,7 +57,7 @@ def test_reference_case(case):
     if not UPDATE and not case.expected_path.exists():
         message = (
             f"{case.name}: {case.expected_path.name} ainda não foi gravado. Grave a "
-            "referência com SCRAPER_REFERENCE_UPDATE=1 usando o código atual."
+            "referência com PRICEBOOK_REFERENCE_UPDATE=1 usando o código atual."
         )
         if STRICT:
             pytest.fail(message)

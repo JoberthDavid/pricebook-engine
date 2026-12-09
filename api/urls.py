@@ -1,6 +1,6 @@
 """
 Rotas da API REST. As URLs são as mesmas de antes da separação em apps
-(montadas na raiz pelo scraper/urls.py).
+(montadas na raiz pelo config/urls.py).
 """
 
 from rest_framework import routers

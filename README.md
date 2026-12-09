@@ -1,4 +1,4 @@
-# Scraper (pricebook-engine)
+# pricebook-engine
 
 > **Versão em refatoração do [scraper](https://github.com/JoberthDavid/scraper).** Este repositório parte do mesmo código e histórico e serve para substituir o pandas na ingestão de planilhas por três apps novos (`structures`, `parsers` e `parsers_sicro`), conforme a proposta em [`docs/arquitetura-parser.md`](docs/arquitetura-parser.md). Enquanto a migração não terminar, o serviço em produção continua sendo o `scraper`. O comportamento deste repositório deve ser idêntico ao dele, e quem garante isso são os testes de referência (fase 0 do plano).
 
@@ -15,7 +15,7 @@ Cada app cuida de um domínio:
 | `ingestion` | Entrada das planilhas: tarefa do Celery, admin do `SourceFile` e testes de referência |
 | `structures` | Estruturas de dados do parser, em Python puro |
 | `parsers` | Núcleo dos parsers: contrato, registro e leitores de planilha |
-| `scraper` | Projeto Django: settings, URLs raiz, Celery, WSGI/ASGI e middleware |
+| `config` | Projeto Django: settings, URLs raiz, Celery, WSGI/ASGI e middleware |
 
 As dependências entre os apps são verificadas por `tests/test_architecture.py`.
 
@@ -28,7 +28,7 @@ Crie um `.env` a partir do `.env.example`. As variáveis obrigatórias são `SEC
 ```bash
 pip install -r requirements.txt
 python manage.py runserver
-celery -A scraper worker --loglevel=info   # em outro terminal
+celery -A config worker --loglevel=info   # em outro terminal
 ```
 
 Em produção (Railway), os processos estão no `Procfile`. O processo `web` aplica as migrations (`migrate`) antes de subir o servidor.

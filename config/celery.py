@@ -3,8 +3,8 @@ import os
 from celery import Celery
 
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "scraper.settings")
-app = Celery("scraper.celery")
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+app = Celery("config.celery")
 app.config_from_object("django.conf:settings", namespace='CELERY')
 app.autodiscover_tasks()
 

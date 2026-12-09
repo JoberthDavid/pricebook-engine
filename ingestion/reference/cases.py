@@ -9,7 +9,7 @@ Estrutura de um caso:
     └── *.xlsx               # planilhas (opcional, ver abaixo)
 
 As planilhas podem ficar fora do repositório. Nesse caso elas são
-procuradas em `$SCRAPER_REFERENCE_FILES/<nome>/`.
+procuradas em `$PRICEBOOK_REFERENCE_FILES/<nome>/`.
 
 Formato do manifest.json:
 
@@ -38,7 +38,7 @@ from pathlib import Path
 CASES_DIR = Path(__file__).resolve().parent.parent / "tests" / "reference_cases"
 MANIFEST = "manifest.json"
 EXPECTED = "expected.json.gz"
-FILES_ENV = "SCRAPER_REFERENCE_FILES"
+FILES_ENV = "PRICEBOOK_REFERENCE_FILES"
 
 _TYPE_FILES = {"AN", "SI", "MA", "MO", "EQ"}
 _TYPE_SYSTEMS = {"ON", "DS", "NA"}

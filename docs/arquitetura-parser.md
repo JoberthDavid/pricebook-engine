@@ -318,7 +318,7 @@ class ParsersSicroConfig(AppConfig):
 ```
 
 ```python
-# scraper/settings.py
+# config/settings.py
 INSTALLED_APPS = [
     ...,
     "structures",
@@ -334,7 +334,7 @@ INSTALLED_APPS = [
 - O `core` não muda em nenhum dos dois casos.
 - O admin pode mostrar `registry.available()` para validar o upload (metodologia e tipo de arquivo suportados) antes de enfileirar a tarefa.
 
-> **Ponto para avaliar (D2):** a alternativa mais simples é um app `parsers` único com subpacotes `sicro/`, `sinapi/` e uma lista em `settings.SCRAPER_PARSERS`. Ela tem menos apps, mas "plugar" passa a depender de uma configuração específica do projeto em vez do mecanismo padrão do Django.
+> **Ponto para avaliar (D2):** a alternativa mais simples é um app `parsers` único com subpacotes `sicro/`, `sinapi/` e uma lista em `settings.PRICEBOOK_PARSERS`. Ela tem menos apps, mas "plugar" passa a depender de uma configuração específica do projeto em vez do mecanismo padrão do Django.
 
 ### 5.4 Leitores (`parsers/readers/`)
 
@@ -524,7 +524,7 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 | 2b | Separação do `core` por domínio: `api` (consulta) e `ingestion` (tarefa, admin do `SourceFile`, referência). Models ficam no `core` | **Concluída.** URLs, nome da tarefa do Celery e banco sem mudança; referência verde |
 | 3 | `parsers_sicro`: **SI** | Referência do SI reproduzida |
 | 4 | `parsers_sicro`: **MA, MO, EQ** | Referências reproduzidas |
-| 5 | `ingestion` ligado por tipo de arquivo, com flag (`SCRAPER_NEW_PIPELINE = {"SI", "MA", …}`) | Produção usando o caminho novo para os tipos migrados |
+| 5 | `ingestion` ligado por tipo de arquivo, com flag (`PRICEBOOK_NEW_PIPELINE = {"SI", "MA", …}`) | Produção usando o caminho novo para os tipos migrados |
 | 6 | `parsers_sicro`: **ANALÍTICO** (máquina de estados), com validação do grafo | Referência do AN reproduzida, inclusive FIC e produção (D4) |
 | 7 | Remoção do caminho antigo: `processing_file.py`, `data_structure.py`, validadores baseados em pandas | pandas, numpy, openpyxl\* e xlrd fora do `requirements.txt` |
 | 8 (opcional) | `tree.py`, `parsers_sinapi` | — |
@@ -596,7 +596,7 @@ Nada impede que o analítico seja processado antes dos sintéticos, ou ao mesmo 
    ```
 
    Cada arquivo só começa quando o anterior termina. Se um falhar, a cadeia para e o analítico não roda.
-3. **Trava por data-base**: um lock no Redis, que já é o broker, com chave como `scraper:SC:2023-07-01`. Impede duas cadeias da mesma data-base ao mesmo tempo, mesmo com `concurrency=2`. Data-bases diferentes continuam em paralelo.
+3. **Trava por data-base**: um lock no Redis, que já é o broker, com chave como `pricebook:SC:2023-07-01`. Impede duas cadeias da mesma data-base ao mesmo tempo, mesmo com `concurrency=2`. Data-bases diferentes continuam em paralelo.
 4. **Verificação no analítico**: antes de processar um AN, `process_file_in_background` confere se os sintéticos da mesma metodologia e data-base já estão com `status=True`. Se não estiverem, recusa com uma mensagem clara. Isso protege também a ação atual, de um arquivo só.
 
 Não precisa de campo novo nem de migration: o `status` booleano já marca o que foi processado.

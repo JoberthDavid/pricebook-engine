@@ -93,13 +93,13 @@ def test_locate_uses_case_dir_then_external_dir(tmp_path, monkeypatch):
     (path / "SI.xlsx").write_bytes(b"local")
 
     external = tmp_path / "externo"
-    monkeypatch.delenv("SCRAPER_REFERENCE_FILES", raising=False)
+    monkeypatch.delenv("PRICEBOOK_REFERENCE_FILES", raising=False)
     case = load_case(path)
     assert case.missing_files() == ["AN.xlsx"]
 
     (external / "caso").mkdir(parents=True)
     (external / "caso" / "AN.xlsx").write_bytes(b"externo")
-    monkeypatch.setenv("SCRAPER_REFERENCE_FILES", str(external))
+    monkeypatch.setenv("PRICEBOOK_REFERENCE_FILES", str(external))
 
     assert case.missing_files() == []
     assert case.locate(case.files[0]) == path / "SI.xlsx"

@@ -32,16 +32,16 @@ ingestion/tests/reference_cases/go-2023-01-onerado/
 
 ## Onde ficam as planilhas
 
-O teste procura cada planilha primeiro na pasta do caso e depois em `$SCRAPER_REFERENCE_FILES/<nome do caso>/`. Planilhas pequenas podem ser versionadas aqui. As grandes podem ficar fora do repositório, e então só o `manifest.json` e o `expected.json.gz` são versionados.
+O teste procura cada planilha primeiro na pasta do caso e depois em `$PRICEBOOK_REFERENCE_FILES/<nome do caso>/`. Planilhas pequenas podem ser versionadas aqui. As grandes podem ficar fora do repositório, e então só o `manifest.json` e o `expected.json.gz` são versionados.
 
-Sem as planilhas, ou sem o `expected.json.gz`, o teste do caso é ignorado (skip) com uma mensagem dizendo o que falta. Com `SCRAPER_REFERENCE_STRICT=1`, ele falha.
+Sem as planilhas, ou sem o `expected.json.gz`, o teste do caso é ignorado (skip) com uma mensagem dizendo o que falta. Com `PRICEBOOK_REFERENCE_STRICT=1`, ele falha.
 
 ## Gravar a referência
 
 A referência precisa ser gravada com o **código atual** (caminho com pandas), antes de qualquer mudança no processamento:
 
 ```bash
-SCRAPER_REFERENCE_UPDATE=1 pytest -m reference -rs
+PRICEBOOK_REFERENCE_UPDATE=1 pytest -m reference -rs
 ```
 
 O teste processa as planilhas num banco de teste vazio, grava `expected.json.gz` e aparece como *skipped*, com as contagens de cada seção. Confira as contagens e faça commit do arquivo.
@@ -52,7 +52,7 @@ Não regrave a referência para fazer um teste passar. Uma diferença precisa se
 
 ```bash
 pytest -m reference                                   # só os casos de referência
-SCRAPER_REFERENCE_FILES=~/planilhas-sicro pytest      # planilhas fora do repositório
+PRICEBOOK_REFERENCE_FILES=~/planilhas-sicro pytest      # planilhas fora do repositório
 ```
 
 Se houver diferença, o teste lista, por seção, os registros que faltam (`-`) e os que sobram (`+`).

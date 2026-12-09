@@ -2,7 +2,7 @@ from decimal import Decimal
 import pandas as pd
 from sqlalchemy import create_engine
 
-from scraper.settings import default_dburl, DATABASES, dburl
+from config.settings import default_dburl, DATABASES, dburl
 
 from core.usefuls.data_structure import *
 from core.models import *
