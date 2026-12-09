@@ -333,17 +333,23 @@ INSTALLED_APPS = [
 ### 5.4 Leitores (`parsers/readers/`)
 
 ```python
+class Row(NamedTuple):
+    number: int                    # 1-based, como no Excel
+    cells: tuple[object, ...]
+
 class SheetReader(Protocol):
+    name: str
     def sheet_names(self, content: bytes) -> list[str]: ...
-    def iter_rows(self, content: bytes, sheet: str | None = None) -> Iterator[tuple[object, ...]]: ...
+    def iter_rows(self, content: bytes, sheet: str | None = None) -> Iterator[Row]: ...
 ```
 
 - **Implementação padrão:** `python-calamine`. Escrito em Rust, lê `.xlsx` e `.xls` e substitui pandas, numpy, openpyxl e xlrd de uma vez.
 - **Alternativa:** `openpyxl` com `read_only=True, values_only=True`, que é puro Python e já é dependência hoje.
 - O leitor devolve **células cruas**, sem inferência. A tipagem é responsabilidade do parser, com as funções de `structures`.
+- Os dois leitores entregam **as mesmas células**: vazio vira `None` (o calamine devolve `""`), número sem fração vira `int` (o calamine devolve todo número do xlsx como `float`) e data à meia-noite vira `date`. Cada linha traz o número que o Excel mostra, para as mensagens de erro.
 - Os leitores ficam atrás do protocolo e podem ser trocados por configuração. O teste de equivalência entre os dois leitores entra na suíte do app.
 
-> **Ponto para avaliar (D3):** qual leitor usar como padrão. A recomendação é o `python-calamine`, mantendo o `openpyxl` como reserva enquanto o calamine não for validado com todos os arquivos reais.
+> **D3 (decidida):** `python-calamine` é o leitor padrão. Nas 7 planilhas de DF 07/2023, os dois leitores devolveram os mesmos valores, e o calamine levou 1,7 s no total contra 23,2 s do openpyxl (1,6 s contra 22,1 s só no analítico). Versão fixada em **0.8.3**, a última que aceita Python 3.10 (a partir da 0.9.0 o mínimo é 3.11). O `openpyxl` fica como reserva, e a equivalência entre os dois roda na suíte do `parsers` com as planilhas reais.
 
 ---
 
@@ -508,7 +514,7 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 |---|---|---|
 | 0 | Testes de referência com o código atual (seção 8.2) | **Concluída.** Caso `df-2023-07` (SICRO DF 07/2023) gravado e verde |
 | 1 | App `structures`: registros, `money`, `result`, `graph`, e `choices` movido | **Concluída.** Testes unitários e de arquitetura verdes; nenhuma migration nova |
-| 2 | App `parsers`: contrato, registro e leitores (calamine e openpyxl) | Equivalência entre leitores nos arquivos reais |
+| 2 | App `parsers`: contrato, registro e leitores (calamine e openpyxl) | **Concluída.** Equivalência entre leitores nas 7 planilhas de DF 07/2023 |
 | 3 | `parsers_sicro`: **SI** | Referência do SI reproduzida |
 | 4 | `parsers_sicro`: **MA, MO, EQ** | Referências reproduzidas |
 | 5 | `core/ingestion` ligado por tipo de arquivo, com flag (`SCRAPER_NEW_PIPELINE = {"SI", "MA", …}`) | Produção usando o caminho novo para os tipos migrados |
@@ -517,7 +523,7 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 | 8 (opcional) | `tree.py`, `parsers_sinapi` | — |
 | 9 | Ordem de processamento por data-base (seção 13): envio de todos os arquivos num só request, identificação pelo conteúdo, sintéticos antes do analítico | Analítico nunca processado antes dos sintéticos da mesma data-base; teste com a ordem do caso `df-2023-07` |
 
-\* O openpyxl só sai se o calamine for adotado como leitor único (D3).
+\* O openpyxl só sai se o calamine ficar como leitor único; a reserva pode ser dispensada na fase 7.
 
 Os dois caminhos convivem entre as fases 3 e 7. A flag permite voltar ao caminho antigo para um tipo de arquivo sem novo deploy de código.
 
@@ -529,7 +535,7 @@ Os dois caminhos convivem entre as fases 3 e 7. A flag permite voltar ao caminho
 |---|---|---|
 | D1 | `structures` como app Django (sem models) ou pacote Python simples | App sem models, por organização, mantendo a proibição de importar Django |
 | D2 | Um app por metodologia (`parsers_sicro`) ou app único com subpacotes | Um app por metodologia: o plug and play usa o `INSTALLED_APPS` do próprio Django |
-| D3 | Leitor padrão: `python-calamine` ou `openpyxl` | `python-calamine`, com `openpyxl` como reserva até a validação |
+| D3 | Leitor padrão: `python-calamine` ou `openpyxl` | **Decidida:** `python-calamine` 0.8.3, com `openpyxl` como reserva |
 | D4 | Associação de FIC e produção a cada composição no ANALÍTICO | Reproduzir exatamente o comportamento atual e documentar a regra em `layout.py` |
 | D5 | Relatório de processamento e status com mais estados no `SourceFile` | **Descartada:** a modelagem do banco não muda. O relatório vai para o log |
 | D6 | Extrair `structures` e `parsers*` para um repositório próprio | Não por enquanto. Só se outro serviço precisar ler planilhas SICRO diretamente |

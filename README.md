@@ -37,7 +37,7 @@ pytest                 # testes unitários; não acessam S3 nem Redis
 pytest -m integration  # só os testes que usam o bucket S3 real
 ```
 
-Os testes do app `structures` e o teste de arquitetura (`tests/test_architecture.py`) são Python puro e rodam sem banco nem `.env`: `pytest structures/tests tests`.
+Os testes dos apps `structures` e `parsers` e o teste de arquitetura (`tests/test_architecture.py`) são Python puro e rodam sem banco nem `.env`: `pytest structures/tests parsers/tests tests`. A suíte do `parsers` inclui a equivalência entre os leitores calamine e openpyxl nas planilhas reais.
 
 Os testes de referência (`pytest -m reference`) processam planilhas reais do SICRO com o caminho de produção e comparam o banco resultante com um instantâneo gravado. São eles que garantem que a refatoração não muda o comportamento. Como gravar e conferir uma referência: [`core/tests/reference_cases/README.md`](core/tests/reference_cases/README.md).
 
