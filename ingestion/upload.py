@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from core.models import SourceFile
-from parsers import registry
+from parsers import formats, registry
 from parsers.base import Identification, ReadError
 
 
@@ -57,10 +57,13 @@ def plan_upload(files, *, methodology: str, uf: str, data_base: date) -> UploadP
         uploaded.seek(0)
         content = uploaded.read()
         uploaded.seek(0)
+        if formats.detect(content) is None:
+            plan.errors.append((name, "não foi possível ler o arquivo: o conteúdo não é xlsx nem PDF"))
+            continue
         try:
             identification = registry.identify(content)
         except ReadError as error:
-            plan.errors.append((name, f"não foi possível ler a planilha: {error}"))
+            plan.errors.append((name, f"não foi possível ler o arquivo: {error}"))
             continue
 
         if identification is None:
