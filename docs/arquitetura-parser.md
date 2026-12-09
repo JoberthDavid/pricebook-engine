@@ -688,7 +688,7 @@ mudam.
 | Antes | Agora |
 |---|---|
 | `process_data_base.delay(...)` manda uma mensagem ao Redis | `jobs.enqueue_data_base(...)` cria linhas "Na fila" no banco |
-| worker do Celery (`celery -A config worker`) | `python manage.py ingestion_worker` |
+| worker do Celery (`celery -A config worker`) | `python manage.py run_worker` (app `workers`) |
 | trava por data-base no Redis (`ingestion/locks.py`) | `claim_next` não escolhe item de uma data-base com outro em andamento |
 | parar no primeiro arquivo com falha | o analítico é recusado se faltar sintético processado, e a recusa fica registrada |
 | trava expira em 1 h | item "Em andamento" há mais de 2 h vira falha (`release_stale`) |
@@ -711,3 +711,24 @@ Garantias:
 Custo: o worker consulta o banco a cada 5 segundos quando a fila está
 vazia. É uma consulta simples por índice, irrelevante para o volume deste
 sistema (algumas dezenas de arquivos por mês).
+
+### 15.1 App `workers`: transporte separado do negócio
+
+O mecanismo de execução fica no app `workers`, que não depende de nenhum
+app do projeto (o teste de arquitetura garante):
+
+- `workers.register(nome, drain)`: um app registra a função que processa
+  a sua fila (o `ingestion` registra `jobs.drain` no `ready()`).
+- `workers.notify()`: um app avisa que pôs trabalho na fila (o
+  `ingestion` avisa depois do commit, em `enqueue_file`).
+- `WORKERS_BACKEND`: o backend que decide quando as drenagens rodam.
+  Hoje, `PollingBackend` (o comando `run_worker` chama as drenagens a cada
+  5 s; `notify()` não faz nada).
+
+O estado da fila e as regras (ordem, uma data-base por vez, itens
+travados) ficam no `ingestion`, no banco. Assim, trocar o transporte não
+muda o comportamento: um backend Celery teria uma tarefa que chama
+`workers.drain_all()` e um `notify()` que a enfileira; vários workers ao
+mesmo tempo continuam seguros, porque `claim_next` reserva cada item.
+O `ingestion` só pode usar a API pública (`import workers`), nunca um
+backend específico.

@@ -3,7 +3,7 @@ Admin do SourceFile: upload das planilhas, envio de uma data-base inteira
 ("Enviar data-base") e as ações "Processar data-base" e "Processar arquivo".
 
 Nenhuma delas processa na hora: elas colocam os arquivos na fila do banco
-(ingestion.jobs), e o worker (`python manage.py ingestion_worker`) faz o
+(ingestion.jobs), e o worker (`python manage.py run_worker`) faz o
 processamento. O andamento aparece em "Processamentos".
 
 Movido de core/admin.py. O model continua no core, então no admin ele
@@ -25,7 +25,7 @@ from core.models import IngestionRun, SourceFile
 from ingestion import jobs, upload
 from ingestion.forms import DataBaseUploadForm
 
-WORKER_HINT = "O processamento é feito pelo worker (python manage.py ingestion_worker); acompanhe em Processamentos."
+WORKER_HINT = "O processamento é feito pelo worker (python manage.py run_worker); acompanhe em Processamentos."
 
 
 class IngestionRunInline(admin.TabularInline):

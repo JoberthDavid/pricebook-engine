@@ -159,19 +159,29 @@ def test_relative_imports_are_resolved(tmp_path, monkeypatch):
 # - api (consulta): só lê os models; não depende da ingestão nem dos parsers.
 # - ingestion (entrada das planilhas): usa o núcleo `parsers` e os
 #   models, mas não um app de metodologia diretamente (eles se registram
-#   no registro de parsers).
+#   no registro de parsers). Do app `workers`, só a API pública
+#   (`import workers`), nunca um backend (`workers.backends.*`).
+# - workers (execução em segundo plano): não conhece o negócio; não
+#   depende de nenhum app do projeto. Os apps se registram nele.
 
 DOMAIN_RULES: dict[str, set[str]] = {
-    "core": {"api", "ingestion", "parsers"},
-    "api": {"ingestion", "parsers"},
+    "core": {"api", "ingestion", "parsers", "workers"},
+    "api": {"ingestion", "parsers", "workers"},
     "ingestion": {"api"},
+    "workers": {"core", "api", "ingestion", "parsers", "structures"},
 }
+
+# Módulos internos de um app que os outros não podem importar.
+PRIVATE_MODULES = ("workers.backends", "workers.registry")
 
 
 def _domain_violation(package: str, module: str) -> str | None:
     top = _top(module)
     if top in DOMAIN_RULES[package] or (top.startswith("parsers_") and package in DOMAIN_RULES):
         return f"{package} não pode depender de {top}"
+    for private in PRIVATE_MODULES:
+        if top != package and (module == private or module.startswith(private + ".")):
+            return f"{package} só pode usar a API pública de {top} (import {top}), não {private}"
     return None
 
 
@@ -212,6 +222,13 @@ def test_domain_dependency_rule(package):
         ("ingestion", "structures.records", True),
         ("ingestion", "parsers_sicro.rules", False),
         ("ingestion", "api.serializers", False),
+        ("ingestion", "workers", True),
+        ("ingestion", "workers.backends.polling", False),
+        ("ingestion", "workers.registry", False),
+        ("workers", "workers.backends.polling", True),
+        ("workers", "ingestion.jobs", False),
+        ("workers", "core.models", False),
+        ("core", "workers", False),
     ],
 )
 def test_domain_rules(package, module, allowed):

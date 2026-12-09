@@ -5,7 +5,7 @@
 #   ./scripts/dev.sh            # servidor em 127.0.0.1:8000
 #   ./scripts/dev.sh 0.0.0.0:8000
 #
-# O log do worker sai no mesmo terminal, com o prefixo [worker]. A fila
+# O log do worker (app workers) sai no mesmo terminal, com o prefixo [worker]. A fila
 # fica no banco de dados: não há Redis nem Celery para subir.
 
 set -euo pipefail
@@ -27,7 +27,7 @@ fi
 
 python manage.py migrate --noinput
 
-python -u manage.py ingestion_worker > >(sed -u 's/^/[worker] /') 2>&1 &
+python -u manage.py run_worker > >(sed -u 's/^/[worker] /') 2>&1 &
 WORKER_PID=$!  # PID do próprio worker (a saída vai para o sed por substituição de processo)
 
 stop() {

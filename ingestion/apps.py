@@ -10,3 +10,11 @@ class IngestionConfig(AppConfig):
 
     name = "ingestion"
     verbose_name = "Ingestão de planilhas"
+
+    def ready(self) -> None:
+        import workers
+        from ingestion import jobs
+
+        # O app workers chama esta drenagem quando houver trabalho (o
+        # backend decide como: polling, Celery...).
+        workers.register("ingestion", jobs.drain)

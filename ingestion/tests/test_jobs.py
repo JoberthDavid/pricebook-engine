@@ -173,12 +173,12 @@ def test_read_content_uses_the_storage(settings):
 
 
 @pytest.mark.django_db
-def test_work_processes_the_whole_data_base_in_order():
+def test_drain_processes_the_whole_data_base_in_order():
     an, si = make("AN"), make("SI")
     jobs.enqueue_data_base("SC", DATA_BASE)
 
     with mock.patch.object(jobs, "read_content", return_value=xlsx(SI_ROWS)):
-        assert jobs.work(once=True) == 2
+        assert jobs.drain() == 2
 
     # O SI foi gravado; o analítico foi processado depois dele e recusado
     # porque os outros sintéticos (MA, MO, EQ) não existem.
@@ -186,24 +186,39 @@ def test_work_processes_the_whole_data_base_in_order():
     si.refresh_from_db()
     an.refresh_from_db()
     assert (si.status, an.status) == (True, False)
+    assert jobs.drain() == 0  # fila vazia
 
 
 @pytest.mark.django_db
-def test_work_sleeps_when_the_queue_is_empty_and_stops_when_asked():
-    calls = []
+def test_drain_stops_between_items_when_asked():
+    jobs.enqueue_file(make("SI"))
+    jobs.enqueue_file(make("SI", data_base=date(2023, 8, 1)))
+    processed = []
 
-    def stop_after_two_sleeps():
-        return len(calls) >= 2
+    with mock.patch.object(jobs, "read_content", return_value=xlsx(SI_ROWS)):
+        assert jobs.drain(should_stop=lambda: len(processed) == 1 or processed.append(1)) == 1
 
-    assert jobs.work(interval=7, should_stop=stop_after_two_sleeps, sleep=calls.append) == 0
-    assert calls == [7, 7]
+    assert IngestionRun.objects.filter(outcome="NF").count() == 1
+
+
+def test_ingestion_registers_its_drain_in_workers():
+    import workers
+
+    assert workers.registered()["ingestion"] is jobs.drain
+
+
+@pytest.mark.django_db
+def test_enqueue_notifies_workers_after_commit(django_capture_on_commit_callbacks):
+    with mock.patch("workers.notify") as notify, django_capture_on_commit_callbacks(execute=True):
+        jobs.enqueue_file(make("SI"))
+    notify.assert_called_once_with()
 
 
 @pytest.mark.django_db
 def test_worker_command_once():
     jobs.enqueue_file(make("SI"))
     with mock.patch.object(jobs, "read_content", return_value=xlsx(SI_ROWS)):
-        call_command("ingestion_worker", "--once")
+        call_command("run_worker", "--once")
     assert outcomes() == [("SI", "OK")]
 
 

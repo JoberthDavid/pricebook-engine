@@ -690,7 +690,7 @@ class TransportItem(models.Model):
 #
 # Tabelas novas; as do scraper não mudam. Cada pedido de processamento de
 # um arquivo é um IngestionRun: ele nasce "na fila", o worker
-# (ingestion.jobs, comando ingestion_worker) o passa para "em andamento"
+# (ingestion.jobs, comando run_worker do app workers) o passa para "em andamento"
 # e depois para o resultado. O registro fica como histórico, inclusive
 # quando o arquivo é recusado. Cada problema encontrado gera um
 # IngestionIssue.

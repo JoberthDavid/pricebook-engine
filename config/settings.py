@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     'parsers_sicro',
     'core',
     'api',
+    'workers',
     'ingestion',
 ]
 
@@ -217,9 +218,11 @@ STORAGES = {
 }
 
 
-# Processamento dos arquivos: fila no próprio banco (ingestion.jobs),
-# executada pelo comando `python manage.py ingestion_worker`. Não há
-# Celery nem Redis.
+# Execução em segundo plano (app workers). A fila de processamento dos
+# arquivos fica no banco (ingestion.jobs); o backend só decide como o
+# worker é acordado. Polling: o comando `python manage.py run_worker`
+# consulta a fila a cada poucos segundos, sem Celery nem Redis.
+WORKERS_BACKEND = 'workers.backends.polling.PollingBackend'
 
 
 # Configuração do CORS de front-end

@@ -12,7 +12,8 @@ Cada app cuida de um domínio:
 |---|---|
 | `core` | Models e migrations. Até a fase 7, também o caminho antigo de processamento (`core/usefuls`) |
 | `api` | API REST de consulta: viewsets, serializers, filtros e rotas |
-| `ingestion` | Entrada das planilhas: fila de processamento e worker, gravação, histórico, admin do `SourceFile` e testes de referência |
+| `ingestion` | Entrada das planilhas: fila de processamento, gravação, histórico, admin do `SourceFile` e testes de referência |
+| `workers` | Execução em segundo plano, independente do negócio: registro de filas, backend trocável (hoje polling) e o comando `run_worker` |
 | `structures` | Estruturas de dados do parser, em Python puro |
 | `parsers` | Núcleo dos parsers: contrato, registro e leitores de planilha |
 | `parsers_sicro` | Parsers e identificação das planilhas do SICRO: os quatro sintéticos e o analítico |
@@ -30,14 +31,16 @@ A ação **Processar data-base** coloca na fila os arquivos pendentes de uma dat
 
 Não há Celery nem Redis. A fila é a tabela **Processamentos** (`IngestionRun`): cada pedido de processamento é uma linha "Na fila", que o worker passa para "Em andamento" e depois para o resultado (gravado, gravado com composições ignoradas, recusado ou falha). A mesma linha fica como histórico, com os problemas encontrados em **Problemas de processamento**.
 
-O worker é um comando do Django:
+O worker é um comando do Django, do app `workers`:
 
 ```bash
-python manage.py ingestion_worker          # fica rodando e consulta a fila a cada 5 s
-python manage.py ingestion_worker --once   # processa o que estiver na fila e sai
+python manage.py run_worker          # fica rodando e consulta a fila a cada 5 s
+python manage.py run_worker --once   # processa o que estiver na fila e sai
 ```
 
-Ele processa um arquivo de cada vez e nunca dois da mesma data-base ao mesmo tempo. Ctrl+C (ou o SIGTERM de um deploy) termina o arquivo atual antes de sair. Um item que fique "Em andamento" por mais de duas horas (worker morto no meio) é marcado como falha e libera a data-base. Um item ainda "Na fila" pode ser cancelado pela ação **Cancelar** em Processamentos. Detalhes: `ingestion/jobs.py` e a seção 15 de [`docs/arquitetura-parser.md`](docs/arquitetura-parser.md).
+O app `workers` separa o transporte do negócio: o `ingestion` guarda a fila (no banco) e registra no `workers` a função que a processa; o `workers` só decide quando chamá-la. O backend fica em `WORKERS_BACKEND` nos settings. Para voltar a usar Celery (com Redis ou RabbitMQ), basta um backend novo em `workers/backends/` e trocar o processo `worker` do `Procfile`; o `ingestion` não muda.
+
+Ele processa um arquivo de cada vez e nunca dois da mesma data-base ao mesmo tempo. Ctrl+C (ou o SIGTERM de um deploy) termina o arquivo atual antes de sair. Um item que fique "Em andamento" por mais de duas horas (worker morto no meio) é marcado como falha e libera a data-base. Um item ainda "Na fila" pode ser cancelado pela ação **Cancelar** em Processamentos. Detalhes: `ingestion/jobs.py`, `workers/__init__.py` e a seção 15 de [`docs/arquitetura-parser.md`](docs/arquitetura-parser.md).
 
 ## Configuração
 
@@ -55,7 +58,7 @@ Ou, em dois terminais:
 
 ```bash
 python manage.py runserver
-python manage.py ingestion_worker
+python manage.py run_worker
 ```
 
 O worker não recarrega o código sozinho: depois de mudar parsers ou a ingestão, encerre e rode de novo.

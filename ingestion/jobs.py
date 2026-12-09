@@ -21,7 +21,11 @@ A fila é a própria tabela de histórico, `IngestionRun`:
   analítico, e substitui a trava que ficava no Redis.
 - `run_job` lê o arquivo do storage (S3 em produção) e chama o pipeline,
   que grava o resultado no próprio item.
-- `work` é o laço do worker (comando `python manage.py ingestion_worker`).
+- `drain` processa enquanto houver item pronto. Ela é registrada no app
+  `workers` (IngestionConfig.ready), que decide quando chamá-la: hoje o
+  comando `python manage.py run_worker` consulta a cada poucos segundos;
+  com outro backend (Celery, por exemplo), uma mensagem a dispara.
+  `enqueue_file` avisa o `workers` (notify) depois do commit.
 
 Se o worker morrer no meio (deploy, falta de memória), o item fica "em
 andamento". Depois de STALE_AFTER sem terminar, ele é marcado como falha
@@ -31,13 +35,13 @@ e deixa de bloquear a data-base.
 from __future__ import annotations
 
 import logging
-import time
 from collections.abc import Callable
 from datetime import date, timedelta
 
 from django.db import transaction
 from django.utils import timezone
 
+import workers
 from core.models import IngestionRun, SourceFile
 from ingestion import history, ordering, pipeline
 from structures.choices import ANALITICO
@@ -47,7 +51,6 @@ logger = logging.getLogger(__name__)
 
 # Bem acima do processamento mais lento conhecido (analítico em PDF, ~6 min).
 STALE_AFTER = timedelta(hours=2)
-POLL_INTERVAL = 5  # segundos entre consultas quando a fila está vazia
 
 
 # ----------------------------------------------------------------------
@@ -62,7 +65,10 @@ def enqueue_file(source_file: SourceFile) -> IngestionRun | None:
     """
     if IngestionRun.objects.filter(source_file=source_file, outcome__in=IngestionRun.ACTIVE).exists():
         return None
-    return IngestionRun.objects.create(source_file=source_file, outcome=IngestionRun.NA_FILA)
+    run = IngestionRun.objects.create(source_file=source_file, outcome=IngestionRun.NA_FILA)
+    # Depois do commit: o worker não pode procurar uma linha que ainda não existe para ele.
+    transaction.on_commit(workers.notify)
+    return run
 
 
 def enqueue_data_base(methodology: str, data_base: date) -> list[IngestionRun]:
@@ -179,34 +185,27 @@ def run_job(run: IngestionRun) -> bool:
 
 
 # ----------------------------------------------------------------------
-# Worker
+# Drenagem (chamada pelo app workers)
 # ----------------------------------------------------------------------
 
 
-def work(
-    *,
-    once: bool = False,
-    interval: float = POLL_INTERVAL,
-    should_stop: Callable[[], bool] = lambda: False,
-    sleep: Callable[[float], None] = time.sleep,
-) -> int:
+def drain(should_stop: Callable[[], bool] = lambda: False) -> int:
     """
-    Processa a fila até `should_stop()` (ou até esvaziá-la, com `once`).
-    Devolve quantos itens processou.
+    Processa os itens prontos, um por vez, até a fila não ter mais nenhum
+    disponível ou `should_stop()` pedir a parada (verificado entre um item
+    e outro). Devolve quantos processou. Segura para rodar em mais de um
+    processo: cada item é reservado por `claim_next`.
     """
     done = 0
     while not should_stop():
         run = claim_next()
         if run is None:
-            if once:
-                break
-            sleep(interval)
-            continue
+            break
         logger.info("processando %s (item %s da fila)", run.source_file, run.pk)
         ok = run_job(run)
         run.refresh_from_db()
         logger.info("%s: %s - %s", run.source_file, run.get_outcome_display(), run.summary)
-        done += 1
         if not ok:
             logger.warning("%s: não gravado; veja os problemas no admin", run.source_file)
+        done += 1
     return done
