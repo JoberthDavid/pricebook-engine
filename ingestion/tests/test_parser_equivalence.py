@@ -4,7 +4,7 @@ a linha, nas planilhas dos casos de referência.
 
 Enquanto a fase 5 não liga os parsers à gravação, este é o teste que
 garante que eles leem o mesmo que o caminho antigo. A fase 4 acrescenta
-MA, MO e EQ à lista PARSED_TYPES.
+MA, MO e EQ.
 
 Precisa do Django porque o caminho antigo importa os models.
 """
@@ -20,11 +20,24 @@ from core.usefuls.synthetic_validator import prepare_synthetic_dataframe
 from ingestion.reference.cases import discover_cases
 from parsers import registry
 from parsers.base import ParseContext
-from parsers_sicro.synthetic import SicroCompositionsParser
+from parsers_sicro.synthetic import (
+    SicroCompositionsParser,
+    SicroEquipmentParser,
+    SicroMaterialsParser,
+    SicroWorkmenParser,
+)
 
 pytest.importorskip("python_calamine")
 
-PARSED_TYPES = {"SI"}
+# Colunas do DataFrame antigo que viram valor monetário, por tipo, na
+# ordem em que o parser novo gera os MonetaryValueRecord de cada linha.
+MONETARY_COLUMNS = {
+    "SI": [("monetary_value", "PC")],
+    "MA": [("monetary_value", "CT")],
+    "MO": [("monetary_value", "CT")],
+    "EQ": [("productive_cost", "PR"), ("unproductive_cost", "IM")],
+}
+PARSED_TYPES = set(MONETARY_COLUMNS)
 
 FILES = [
     (case, reference_file)
@@ -34,11 +47,13 @@ FILES = [
 ]
 
 
-def _old_rows(content: bytes, type_file: str) -> list[tuple]:
+def _old_values(content: bytes, type_file: str) -> list[tuple]:
+    """(código, descrição, unidade, classificação, valor) por valor monetário."""
     data_frame = prepare_synthetic_dataframe(content, type_file).data_frame
     return [
-        (row.code, row.description, row.unit, float(row.monetary_value))
-        for row in data_frame.itertuples(index=False)
+        (row["code"], row["description"], row["unit"], classification, float(row[column]))
+        for row in data_frame.to_dict("records")
+        for column, classification in MONETARY_COLUMNS[type_file]
     ]
 
 
@@ -59,17 +74,24 @@ def test_synthetic_parser_matches_old_preparation(case, reference_file):
     )
 
     result = parser.parse(content, context)
-    old = _old_rows(content, reference_file.type_file)
+    old = _old_values(content, reference_file.type_file)
 
     assert result.ok, [str(issue) for issue in result.errors[:10]]
-    assert len(result.items) == len(result.monetary_values) == len(old)
+    per_row = len(MONETARY_COLUMNS[reference_file.type_file])
+    assert len(result.items) * per_row == len(result.monetary_values) == len(old)
 
+    descriptions = [item.description for item in result.items for _ in range(per_row)]
     differences = []
-    for (code, description, unit, value), item, money in zip(old, result.items, result.monetary_values):
-        new = (item.code, item.description, item.unit)
+    for (code, description, unit, classification, value), money, new_description in zip(
+        old, result.monetary_values, descriptions
+    ):
+        new = (money.code, new_description, money.unit, money.classification)
         same_value = money.value == Decimal(repr(value)) and float(money.value) == value
-        if new != (code, description, unit) or not same_value or money.code != item.code:
-            differences.append(f"linha {item.origin.row}: antigo={(code, description, unit, value)!r} novo={new + (money.value,)!r}")
+        if new != (code, description, unit, classification) or not same_value:
+            differences.append(
+                f"linha {money.origin.row}: antigo={(code, description, unit, classification, value)!r} "
+                f"novo={new + (money.value,)!r}"
+            )
     assert not differences, "\n".join(differences[:10])
 
 
@@ -79,7 +101,10 @@ def test_there_is_a_file_for_each_parsed_type():
 
 def test_sicro_parsers_are_registered_by_the_app():
     assert isinstance(registry.get("SC", "SI"), SicroCompositionsParser)
-    assert ("SC", "SI") in registry.available()
+    assert isinstance(registry.get("SC", "MA"), SicroMaterialsParser)
+    assert isinstance(registry.get("SC", "MO"), SicroWorkmenParser)
+    assert isinstance(registry.get("SC", "EQ"), SicroEquipmentParser)
+    assert {("SC", t) for t in PARSED_TYPES} <= set(registry.available())
 
 
 def test_context_defaults():

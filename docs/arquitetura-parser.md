@@ -523,7 +523,7 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 | 2 | App `parsers`: contrato, registro e leitores (calamine e openpyxl) | **Concluída.** Equivalência entre leitores nas 7 planilhas de DF 07/2023 |
 | 2b | Separação do `core` por domínio: `api` (consulta) e `ingestion` (tarefa, admin do `SourceFile`, referência). Models ficam no `core` | **Concluída.** URLs, nome da tarefa do Celery e banco sem mudança; referência verde |
 | 3 | `parsers_sicro`: **SI** | **Concluída.** Leitura idêntica à preparação antiga nas 6.370 linhas do SI de DF 07/2023 (`ingestion/tests/test_parser_equivalence.py`). A gravação no banco é conferida pela referência na fase 5 |
-| 4 | `parsers_sicro`: **MA, MO, EQ** | Referências reproduzidas |
+| 4 | `parsers_sicro`: **MA, MO, EQ** | **Concluída.** Leitura idêntica à preparação antiga nos 5 arquivos (MA, MO e EQ sem e com desoneração) de DF 07/2023. A gravação no banco é conferida pela referência na fase 5 |
 | 5 | `ingestion` ligado por tipo de arquivo, com flag (`PRICEBOOK_NEW_PIPELINE = {"SI", "MA", …}`) | Produção usando o caminho novo para os tipos migrados |
 | 6 | `parsers_sicro`: **ANALÍTICO** (máquina de estados), com validação do grafo | Referência do AN reproduzida, inclusive FIC e produção (D4) |
 | 7 | Remoção do caminho antigo: `processing_file.py`, `data_structure.py`, validadores baseados em pandas | pandas, numpy, openpyxl\* e xlrd fora do `requirements.txt` |

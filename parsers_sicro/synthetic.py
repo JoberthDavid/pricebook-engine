@@ -14,8 +14,9 @@ onde o caminho antigo parava com uma exceção do pandas (ou gravava um
 item sem código), aqui cada linha com problema vira um `ParseIssue` com
 planilha e linha, e o arquivo inteiro é examinado.
 
-Nesta fase: SI. MA, MO e EQ entram na fase 4, como subclasses de
-`SicroSyntheticParser`.
+Os quatro tipos (SI, MA, MO, EQ) compartilham o mesmo parser. O que
+muda entre eles está em `layout.py`: padrão do código, colunas
+numéricas, unidade e quais colunas viram valor monetário.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from decimal import Decimal, InvalidOperation
 from parsers.base import ParseContext
 from parsers.readers import Row, get_reader
 from parsers_sicro import layout
-from structures.choices import Classification, FileType, ItemGroup, Methodology
+from structures.choices import FileType, Methodology
 from structures.codes import InvalidCode, normalize_code
 from structures.money import InvalidValue, to_decimal
 from structures.records import ItemRecord, MonetaryValueRecord, SourceRef
@@ -78,20 +79,35 @@ def text(value: object) -> str | None:
 
 
 # ----------------------------------------------------------------------
-# Base dos sintéticos
+# Parser dos sintéticos
 # ----------------------------------------------------------------------
 
 
 class SicroSyntheticParser:
     methodology = Methodology.SICRO
-    type_file: FileType
-    description: str  # usado nas mensagens ("composição", "material"…)
+    layout: layout.SyntheticLayout
+
+    @property
+    def type_file(self) -> FileType:
+        return self.layout.type_file
+
+    # ------------------------------------------------------------------
+    # Detector da primeira linha de dados (ROW_VALIDATORS do caminho antigo)
+    # ------------------------------------------------------------------
 
     def is_data_row(self, cells: tuple[object, ...]) -> bool:
-        raise NotImplementedError
-
-    def read_row(self, row: Row, origin: SourceRef, builder: ResultBuilder) -> None:
-        raise NotImplementedError
+        spec = self.layout
+        if not matches_pattern(cell(cells, spec.code_column), spec.code_pattern):
+            return False
+        if not is_text(cell(cells, spec.description_column)):
+            return False
+        if spec.unit_column is not None and not is_text(cell(cells, spec.unit_column)):
+            return False
+        for number in spec.numbers:
+            check = is_numeric if number.detect == layout.NUMERIC else is_numeric_or_dash
+            if not check(cell(cells, number.index)):
+                return False
+        return True
 
     # ------------------------------------------------------------------
 
@@ -114,111 +130,128 @@ class SicroSyntheticParser:
 
         if not started:
             builder.error(
-                f"nenhuma linha de dados de {self.description} foi encontrada na planilha {sheet!r}",
+                f"nenhuma linha de dados de {self.layout.noun} foi encontrada na planilha {sheet!r}",
                 origin=SourceRef(sheet, 1),
             )
 
-        self._check_duplicates(builder.items, builder)
+        _check_duplicates(builder.items, builder)
         return builder.build()
 
-    # ------------------------------------------------------------------
-    # Auxiliares para as subclasses
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def read_code(value: object, pattern: str, origin: SourceRef, builder: ResultBuilder) -> str | None:
-        try:
-            code = normalize_code(value)
-        except InvalidCode as error:
-            builder.error(str(error), origin=origin, column="código")
-            return None
-        if code is None or re.fullmatch(pattern, code) is None:
-            builder.error(f"código inválido: {value!r}", origin=origin, column="código")
-            return None
-        return code
-
-    @staticmethod
-    def read_text(value: object, field: str, origin: SourceRef, builder: ResultBuilder) -> str | None:
-        result = text(value)
-        if result is None:
-            builder.error(f"{field} vazia", origin=origin, column=field)
-        return result
-
-    @staticmethod
-    def read_value(value: object, field: str, origin: SourceRef, builder: ResultBuilder) -> Decimal | None:
-        try:
-            return to_decimal(value, field=field, origin=origin, dash_as_zero=True)
-        except InvalidValue as error:
-            builder.issues.append(error.issue)
-            return None
-
-    @staticmethod
-    def _check_duplicates(items: Iterable[ItemRecord], builder: ResultBuilder) -> None:
-        """
-        Código repetido vira aviso, não erro: o caminho antigo aceita (as
-        linhas repetidas são ignoradas na gravação, por `ignore_conflicts`).
-        O EQ de DF 07/2023 tem 14 códigos em linhas duplicadas.
-        """
-        first: dict[str, ItemRecord] = {}
-        for item in items:
-            previous = first.setdefault(item.code, item)
-            if previous is item:
-                continue
-            same = (previous.description, previous.unit) == (item.description, item.unit)
-            detail = "linha idêntica" if same else "com descrição ou unidade diferente"
-            builder.warning(
-                f"código {item.code} repetido ({detail}; primeira ocorrência na linha {previous.origin.row})",
-                origin=item.origin,
-                column="código",
-            )
-
-
-# ----------------------------------------------------------------------
-# SI: sintético de composições
-# ----------------------------------------------------------------------
-
-
-class SicroCompositionsParser(SicroSyntheticParser):
-    """
-    Uma linha por composição: código de 7 dígitos, descrição, unidade e
-    custo unitário. Gera um `ItemRecord` e um `MonetaryValueRecord`
-    (grupo CO, classificação PC), como o `MonetaryValuePreparer` faz hoje.
-    """
-
-    type_file = FileType.SINTETICO
-    description = "composição"
-
-    def is_data_row(self, cells: tuple[object, ...]) -> bool:
-        # is_si_data_row do caminho antigo
-        return (
-            matches_pattern(cell(cells, layout.SI_CODE), layout.COMPOSITION_CODE)
-            and is_text(cell(cells, layout.SI_DESCRIPTION))
-            and is_text(cell(cells, layout.SI_UNIT))
-            and is_numeric(cell(cells, layout.SI_VALUE))
-        )
-
     def read_row(self, row: Row, origin: SourceRef, builder: ResultBuilder) -> None:
+        spec = self.layout
         cells = row.cells
         errors_before = len(builder.issues)
 
-        code = self.read_code(cell(cells, layout.SI_CODE), layout.COMPOSITION_CODE, origin, builder)
+        code = _read_code(cell(cells, spec.code_column), spec.code_pattern, origin, builder)
         if code is None:
             return  # sem código, os demais campos não dizem nada útil
-        description = self.read_text(cell(cells, layout.SI_DESCRIPTION), "descrição", origin, builder)
-        unit = self.read_text(cell(cells, layout.SI_UNIT), "unidade", origin, builder)
-        value = self.read_value(cell(cells, layout.SI_VALUE), "custo unitário", origin, builder)
+        description = _read_text(cell(cells, spec.description_column), "descrição", origin, builder)
+        if spec.unit_column is None:
+            unit = spec.fixed_unit
+        else:
+            unit = _read_text(cell(cells, spec.unit_column), "unidade", origin, builder)
+        # Todas as colunas numéricas são conferidas, como o to_numeric do
+        # caminho antigo. Célula vazia só é aceita nas que não viram
+        # registro (o caminho antigo as transforma em NaN e não as usa; no
+        # EQ de DF 07/2023, 49 equipamentos têm essas colunas vazias).
+        recorded = {index for index, _ in spec.monetary}
+        values = {
+            number.index: _read_value(
+                cell(cells, number.index), number.field, origin, builder, allow_empty=number.index not in recorded
+            )
+            for number in spec.numbers
+        }
 
         if len(builder.issues) > errors_before:
             return
 
         builder.items.append(ItemRecord(code, description, unit, origin))
-        builder.monetary_values.append(
-            MonetaryValueRecord(
-                code=code,
-                unit=unit,
-                value=value,
-                group=str(ItemGroup.COMPOSICAO),
-                classification=str(Classification.PRECO),
-                origin=origin,
+        for index, classification in spec.monetary:
+            builder.monetary_values.append(
+                MonetaryValueRecord(
+                    code=code,
+                    unit=unit,
+                    value=values[index],
+                    group=str(spec.group),
+                    classification=str(classification),
+                    origin=origin,
+                )
             )
+
+
+class SicroCompositionsParser(SicroSyntheticParser):
+    """SI: um preço (PC) por composição."""
+
+    layout = layout.SI
+
+
+class SicroMaterialsParser(SicroSyntheticParser):
+    """MA: um custo (CT) por material."""
+
+    layout = layout.MA
+
+
+class SicroWorkmenParser(SicroSyntheticParser):
+    """MO: um custo (CT) por categoria, da coluna "Custo (R$)"."""
+
+    layout = layout.MO
+
+
+class SicroEquipmentParser(SicroSyntheticParser):
+    """EQ: custo produtivo (PR) e improdutivo (IM); unidade sempre "h"."""
+
+    layout = layout.EQ
+
+
+# ----------------------------------------------------------------------
+# Auxiliares
+# ----------------------------------------------------------------------
+
+
+def _read_code(value: object, pattern: str, origin: SourceRef, builder: ResultBuilder) -> str | None:
+    try:
+        code = normalize_code(value)
+    except InvalidCode as error:
+        builder.error(str(error), origin=origin, column="código")
+        return None
+    if code is None or re.fullmatch(pattern, code) is None:
+        builder.error(f"código inválido: {value!r}", origin=origin, column="código")
+        return None
+    return code
+
+
+def _read_text(value: object, field: str, origin: SourceRef, builder: ResultBuilder) -> str | None:
+    result = text(value)
+    if result is None:
+        builder.error(f"{field} vazia", origin=origin, column=field)
+    return result
+
+
+def _read_value(
+    value: object, field: str, origin: SourceRef, builder: ResultBuilder, *, allow_empty: bool = False
+) -> Decimal | None:
+    try:
+        return to_decimal(value, field=field, origin=origin, dash_as_zero=True, allow_empty=allow_empty)
+    except InvalidValue as error:
+        builder.issues.append(error.issue)
+        return None
+
+
+def _check_duplicates(items: Iterable[ItemRecord], builder: ResultBuilder) -> None:
+    """
+    Código repetido vira aviso, não erro: o caminho antigo aceita (as
+    linhas repetidas são ignoradas na gravação, por `ignore_conflicts`).
+    O EQ de DF 07/2023 tem 14 códigos em linhas duplicadas.
+    """
+    first: dict[str, ItemRecord] = {}
+    for item in items:
+        previous = first.setdefault(item.code, item)
+        if previous is item:
+            continue
+        same = (previous.description, previous.unit) == (item.description, item.unit)
+        detail = "linha idêntica" if same else "com descrição ou unidade diferente"
+        builder.warning(
+            f"código {item.code} repetido ({detail}; primeira ocorrência na linha {previous.origin.row})",
+            origin=item.origin,
+            column="código",
         )
