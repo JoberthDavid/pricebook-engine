@@ -529,7 +529,8 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 | 6 | `parsers_sicro`: **ANALÍTICO** (máquina de estados), com validação do grafo | Referência do AN reproduzida, inclusive FIC e produção (D4) |
 | 7 | Remoção do caminho antigo: `processing_file.py`, `data_structure.py`, validadores baseados em pandas | pandas, numpy, openpyxl\* e xlrd fora do `requirements.txt` |
 | 8 (opcional) | `tree.py`, `parsers_sinapi` | — |
-| 9 | Ordem de processamento por data-base (seção 13): envio de todos os arquivos num só request, identificação pelo conteúdo, sintéticos antes do analítico | Analítico nunca processado antes dos sintéticos da mesma data-base; teste com a ordem do caso `df-2023-07` |
+| 9a | Ordem de processamento por data-base (seção 13.2): tarefa `process_data_base`, trava, verificação no analítico, ação "Processar data-base" | **Concluída.** Analítico recusado sem os quatro sintéticos processados; ordem do caso `df-2023-07` testada |
+| 9b | Envio de todos os arquivos num só request, com identificação pelo conteúdo (seção 13.4) | Formulário no admin, tudo ou nada, enfileirando a data-base |
 
 \* O openpyxl só sai se o calamine ficar como leitor único; a reserva pode ser dispensada na fase 7.
 
@@ -548,7 +549,7 @@ Os dois caminhos convivem entre as fases 3 e 7. A flag permite voltar ao caminho
 | D5 | Relatório de processamento e status com mais estados no `SourceFile` | **Descartada:** a modelagem do banco não muda. O relatório vai para o log |
 | D6 | Extrair `structures` e `parsers*` para um repositório próprio | Não por enquanto. Só se outro serviço precisar ler planilhas SICRO diretamente |
 | D7 | Nomes dos apps (`structures`/`parsers` ou em português) | Seguir o padrão em inglês dos models atuais |
-| D8 | Ordem por data-base: cadeia de tarefas (uma por arquivo) ou tarefa única que percorre os arquivos | Cadeia de tarefas, com a verificação no analítico (seção 13) |
+| D8 | Ordem por data-base: cadeia de tarefas (uma por arquivo) ou tarefa única que percorre os arquivos | **Decidida: tarefa única.** A trava precisa cobrir a sequência inteira; numa cadeia, cada tarefa teria de repassá-la à seguinte. A tarefa de cada arquivo continua a mesma |
 
 ---
 
@@ -589,16 +590,10 @@ Nada impede que o analítico seja processado antes dos sintéticos, ou ao mesmo 
 
 ### 13.2 Proposta (sem mudar a modelagem)
 
-1. **Ordem fixa por tipo**, definida em um só lugar (por exemplo `structures.choices.PROCESSING_ORDER`): SI, MA, MO, EQ e, por último, AN. Dentro do mesmo tipo, onerado antes de desonerado. É a ordem do caso de referência `df-2023-07`.
-2. **Ação nova no admin, "Processar data-base"**: pega os `SourceFile` pendentes (`status=False`) da metodologia e data-base selecionadas, ordena e enfileira uma cadeia do Celery:
-
-   ```python
-   chain(*(process_file_in_background.si(f.id) for f in ordered_pending)).delay()
-   ```
-
-   Cada arquivo só começa quando o anterior termina. Se um falhar, a cadeia para e o analítico não roda.
-3. **Trava por data-base**: um lock no Redis, que já é o broker, com chave como `pricebook:SC:2023-07-01`. Impede duas cadeias da mesma data-base ao mesmo tempo, mesmo com `concurrency=2`. Data-bases diferentes continuam em paralelo.
-4. **Verificação no analítico**: antes de processar um AN, `process_file_in_background` confere se os sintéticos da mesma metodologia e data-base já estão com `status=True`. Se não estiverem, recusa com uma mensagem clara. Isso protege também a ação atual, de um arquivo só.
+1. **Ordem fixa por tipo**, definida em um só lugar (`ingestion/ordering.py`): SI, MA, MO, EQ e, por último, AN. Dentro do mesmo tipo, onerado antes de desonerado. É a ordem do caso de referência `df-2023-07`.
+2. **Ação nova no admin, "Processar data-base"**: para cada data-base (metodologia e data) dos arquivos selecionados, enfileira a tarefa `process_data_base`. Ela pega os `SourceFile` pendentes (`status=False`) da data-base, ordena e chama `process_file_in_background` para cada um, um de cada vez. Se um falhar, a tarefa para e os seguintes (o analítico, por último) não rodam.
+3. **Trava por data-base**: um lock no Redis, que já é o broker, com chave como `pricebook:SC:2023-07-01`, pego no início da tarefa e solto no fim. Impede duas execuções da mesma data-base ao mesmo tempo, mesmo com `concurrency=2`. Data-bases diferentes continuam em paralelo. O lock expira sozinho depois de uma hora, para não prender a data-base se o worker morrer no meio.
+4. **Verificação no analítico**: antes de processar um AN, `process_file_in_background` confere se os quatro sintéticos (SI, MA, MO e EQ) da mesma metodologia e data-base já estão com `status=True`. Se não estiverem, recusa com uma mensagem clara. Isso protege também a ação atual, de um arquivo só.
 
 Não precisa de campo novo nem de migration: o `status` booleano já marca o que foi processado.
 
