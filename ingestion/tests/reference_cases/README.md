@@ -50,6 +50,8 @@ Não regrave a referência para fazer um teste passar. Uma diferença precisa se
 
 ## Conferir
 
+Cada caso roda duas vezes: pelo caminho antigo (pandas) e pelo caminho configurado em `PRICEBOOK_NEW_PIPELINE` (por padrão, os sintéticos pelos parsers novos e o analítico pelo antigo). Os dois precisam reproduzir a referência.
+
 ```bash
 pytest -m reference                                   # só os casos de referência
 PRICEBOOK_REFERENCE_FILES=~/planilhas-sicro pytest      # planilhas fora do repositório

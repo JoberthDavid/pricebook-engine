@@ -447,11 +447,12 @@ O que hoje está em `processing_file.py` e `data_structure.py` (os `*Preparer`) 
 
 ```
 ingestion/
-├── __init__.py        # ingest(result, source_file) -> IngestReport
-├── lookups.py         # carrega unidades, itens e descrições existentes (1 consulta cada)
-├── writers.py         # bulk_create por tipo de model
-└── report.py          # IngestReport (contagens, avisos)
+├── pipeline.py        # parse(), ingest(result, source_file) -> IngestReport, process()
+├── writers.py         # bulk_create por tipo de model (uma consulta por passo)
+└── tasks.py           # escolhe o caminho por tipo de arquivo (PRICEBOOK_NEW_PIPELINE)
 ```
+
+> Implementado na fase 5 para os sintéticos. As consultas de apoio (unidades, itens e descrições) ficaram dentro de `writers.py`, uma por passo, e o relatório (`IngestReport`) em `pipeline.py`. A validação do grafo e as composições entram na fase 6.
 
 ```python
 def ingest(result: ParseResult, source_file: SourceFile) -> IngestReport:
@@ -524,7 +525,7 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 | 2b | Separação do `core` por domínio: `api` (consulta) e `ingestion` (tarefa, admin do `SourceFile`, referência). Models ficam no `core` | **Concluída.** URLs, nome da tarefa do Celery e banco sem mudança; referência verde |
 | 3 | `parsers_sicro`: **SI** | **Concluída.** Leitura idêntica à preparação antiga nas 6.370 linhas do SI de DF 07/2023 (`ingestion/tests/test_parser_equivalence.py`). A gravação no banco é conferida pela referência na fase 5 |
 | 4 | `parsers_sicro`: **MA, MO, EQ** | **Concluída.** Leitura idêntica à preparação antiga nos 5 arquivos (MA, MO e EQ sem e com desoneração) de DF 07/2023. A gravação no banco é conferida pela referência na fase 5 |
-| 5 | `ingestion` ligado por tipo de arquivo, com flag (`PRICEBOOK_NEW_PIPELINE = {"SI", "MA", …}`) | Produção usando o caminho novo para os tipos migrados |
+| 5 | `ingestion` ligado por tipo de arquivo, com flag (`PRICEBOOK_NEW_PIPELINE = {"SI", "MA", …}`) | **Concluída.** Padrão SI, MA, MO e EQ no caminho novo; referência de DF 07/2023 reproduzida pelo caminho antigo e pelo configurado |
 | 6 | `parsers_sicro`: **ANALÍTICO** (máquina de estados), com validação do grafo | Referência do AN reproduzida, inclusive FIC e produção (D4) |
 | 7 | Remoção do caminho antigo: `processing_file.py`, `data_structure.py`, validadores baseados em pandas | pandas, numpy, openpyxl\* e xlrd fora do `requirements.txt` |
 | 8 (opcional) | `tree.py`, `parsers_sinapi` | — |

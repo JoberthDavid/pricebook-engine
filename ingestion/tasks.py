@@ -1,5 +1,6 @@
 from core.usefuls.processing_file import FileXlsxPreparer, FileXlsxProcessor
 from core.models import SourceFile
+from ingestion import pipeline
 
 from celery import shared_task
 from celery.utils.log import get_task_logger
@@ -55,7 +56,15 @@ def process_file_in_background( id: int ) -> bool:
         print(f"Successful S3 get_object response. Status - {status}")
     else:
         print(f"Unsuccessful S3 get_object response. Status - {status}")
-    extract_text_from_xlsx_file( response=response, type_file=selected_object.type_file, source_file=selected_object )
+    if pipeline.uses_new_pipeline(selected_object.type_file):
+        # Caminho novo (parsers + ingestion). Arquivo com erros não grava
+        # nada e o status continua False; os erros vão para o log.
+        try:
+            pipeline.process(response["Body"].read(), selected_object)
+        except pipeline.IngestionRefused:
+            return False
+    else:
+        extract_text_from_xlsx_file( response=response, type_file=selected_object.type_file, source_file=selected_object )
 
     status_file = save_status_file( selected_object= selected_object )
 

@@ -10,8 +10,8 @@ Variáveis de ambiente:
 - PRICEBOOK_REFERENCE_FILES: pasta com as planilhas que não estão no
   repositório, organizada como <pasta>/<nome do caso>/<arquivo>.xlsx.
 - PRICEBOOK_REFERENCE_UPDATE=1: em vez de comparar, grava (ou regrava) o
-  expected.json.gz. Use só com o código cujo comportamento é a
-  referência. Hoje, isso é o caminho antigo, com pandas.
+  expected.json.gz, sempre pelo caminho antigo (pandas), que é o
+  comportamento de referência.
 - PRICEBOOK_REFERENCE_STRICT=1: planilha ou referência ausente faz o teste
   falhar em vez de ser ignorado.
 
@@ -32,11 +32,24 @@ STRICT = os.environ.get("PRICEBOOK_REFERENCE_STRICT") == "1"
 
 CASES = discover_cases()
 
+# Cada caso roda pelos dois caminhos enquanto eles convivem (fases 5 a 7):
+# - "antigo": tudo pelo pandas (PRICEBOOK_NEW_PIPELINE vazio);
+# - "configurado": o que está em settings.PRICEBOOK_NEW_PIPELINE passa
+#   pelos parsers novos, o resto pelo caminho antigo.
+# A referência só é gravada pelo caminho antigo.
+PIPELINES = ["antigo", "configurado"]
+
 
 @pytest.mark.reference
 @pytest.mark.django_db
+@pytest.mark.parametrize("pipeline", PIPELINES)
 @pytest.mark.parametrize("case", CASES or [None], ids=[c.name for c in CASES] or ["sem-casos"])
-def test_reference_case(case):
+def test_reference_case(case, pipeline, settings):
+    if pipeline == "antigo":
+        settings.PRICEBOOK_NEW_PIPELINE = frozenset()
+    elif UPDATE:
+        pytest.skip("a referência é gravada só pelo caminho antigo")
+
     if case is None:
         pytest.skip(
             f"Nenhum caso de referência em {CASES_DIR}. "
@@ -78,4 +91,7 @@ def test_reference_case(case):
         pytest.skip(f"{case.name}: referência gravada em {case.expected_path} ({counts})")
 
     differences = compare.diff(compare.read(case.expected_path), actual)
-    assert not differences, f"{case.name} difere da referência:\n" + "\n".join(differences)
+    assert not differences, (
+        f"{case.name} (caminho {pipeline}; novo para {sorted(settings.PRICEBOOK_NEW_PIPELINE) or 'nenhum'}) "
+        "difere da referência:\n" + "\n".join(differences)
+    )

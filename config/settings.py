@@ -12,7 +12,7 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 
 import os
 from pathlib import Path
-from decouple import config
+from decouple import Csv, config
 from dj_database_url import parse as dburl
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -205,6 +205,16 @@ STORAGES = {
 
 
 # Configuração do Celery
+# Caminho novo de processamento (docs/arquitetura-parser.md, fase 5).
+# Tipos de arquivo que passam pelos parsers novos; os demais seguem pelo
+# caminho antigo (pandas). Vazio volta tudo para o caminho antigo, sem
+# mudança de código: PRICEBOOK_NEW_PIPELINE=
+PRICEBOOK_NEW_PIPELINE = frozenset(
+    config('PRICEBOOK_NEW_PIPELINE', default='SI,MA,MO,EQ', cast=Csv())
+)
+# Leitor de planilha dos parsers novos: calamine (padrão) ou openpyxl.
+PRICEBOOK_READER = config('PRICEBOOK_READER', default='calamine')
+
 CELERY_BROKER_URL = config("REDIS_URL")
 BROKER_URL = CELERY_BROKER_URL
 CELERY_TASK_SERIALIZER = "json"
