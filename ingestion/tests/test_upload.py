@@ -5,6 +5,7 @@ plano (tudo ou nada) e a página do admin.
 
 from __future__ import annotations
 
+import hashlib
 from datetime import date
 from unittest import mock
 
@@ -91,6 +92,54 @@ def test_repeated_in_upload_or_already_in_database():
     )
     existing = plan(real_files({"SI.xlsx"}))
     assert not existing.ok and "já existe para esta data-base" in existing.errors[0][1]
+
+
+@pytest.mark.django_db
+def test_identical_content_already_sent_is_refused():
+    (si,) = real_files({"SI.xlsx"})
+    si.seek(0)
+    details = upload.describe(si.read(), "qualquer.xlsx")
+    sent = SourceFile.objects.create(
+        methodology="SC", uf="DF", type_system="ON", type_file="SI", data_base=date(2023, 8, 1),
+        source_file="y.xlsx", **details,
+    )  # fmt: skip
+
+    result = plan(real_files({"SI.xlsx"}))
+
+    assert not result.ok
+    assert result.errors == [("DF_07-2023_SI.xlsx", f"conteúdo idêntico ao de {sent} (já enviado)")]
+
+
+def test_describe():
+    assert upload.describe(b"%PDF-1.4 ...", "C:\\pasta\\SI.pdf") == {
+        "original_name": "SI.pdf",
+        "sha256": hashlib.sha256(b"%PDF-1.4 ...").hexdigest(),
+        "file_format": "pdf",
+    }
+
+
+@pytest.mark.django_db
+def test_admin_single_file_form_fills_details_and_refuses_identical(admin_client, settings):
+    settings.STORAGES = TEST_STORAGES
+    content = CASE.locate(next(f for f in CASE.files if f.file == "SI.xlsx")).read_bytes()
+    data = {
+        "methodology": "SC", "uf": "DF", "type_system": "ON", "type_file": "SI", "data_base": "2023-07-01",
+        # Formulário do inline do histórico (vazio).
+        "ingestion_runs-TOTAL_FORMS": "0", "ingestion_runs-INITIAL_FORMS": "0",
+        "ingestion_runs-MIN_NUM_FORMS": "0", "ingestion_runs-MAX_NUM_FORMS": "1000",
+    }  # fmt: skip
+    url = reverse("admin:core_sourcefile_add")
+
+    response = admin_client.post(url, {**data, "source_file": SimpleUploadedFile("SI.xlsx", content)})
+    assert response.status_code == 302, response.content.decode()[:2000]
+    created = SourceFile.objects.get()
+    assert (created.original_name, created.file_format) == ("SI.xlsx", "xlsx") and len(created.sha256) == 64
+
+    again = admin_client.post(
+        url, {**data, "data_base": "2023-08-01", "source_file": SimpleUploadedFile("SI.xlsx", content)}
+    )
+    assert again.status_code == 200 and "Conteúdo idêntico" in again.content.decode()
+    assert SourceFile.objects.count() == 1
 
 
 @pytest.mark.django_db
@@ -182,6 +231,15 @@ def test_admin_upload_creates_files_and_enqueues_the_data_base(
         ("SI", "ON", "DF", DATA_BASE, False),
     ]
     assert all(f.source_file.name.endswith(".xlsx") for f in created)
+    # Dados do envio guardados no SourceFile.
+    si = SourceFile.objects.get(type_file="SI")
+    content = CASE.locate(next(f for f in CASE.files if f.file == "SI.xlsx")).read_bytes()
+    assert (si.original_name, si.file_format, si.sha256) == (
+        "DF_07-2023_SI.xlsx",
+        "xlsx",
+        hashlib.sha256(content).hexdigest(),
+    )
+    assert si.uploaded_at is not None
     # Os três arquivos entram na fila, na ordem de processamento.
     queue = IngestionRun.objects.order_by("pk")
     assert [(run.source_file.type_file, run.outcome) for run in queue] == [("SI", "NF"), ("MA", "NF"), ("MO", "NF")]

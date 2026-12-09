@@ -4,7 +4,7 @@ from django.db.models import Exists, OuterRef, Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
-from core.models import Unit, Composition, EquipmentItem, WorkmanItem, MaterialItem, AuxiliaryActivityItem, TransportItem, GenericItem, GenericDescription, MonetaryValue, IngestionRun, IngestionIssue
+from core.models import Unit, Composition, EquipmentItem, WorkmanItem, MaterialItem, AuxiliaryActivityItem, TransportItem, GenericItem, GenericDescription, MonetaryValue, IngestionRun, IngestionIssue, CompositionValidation
 
 
 from core.usefuls.choices import *
@@ -78,10 +78,41 @@ class UnitAdmin(admin.ModelAdmin):
     order_by = ['unit',]
     list_filter = ['dimensional',]
 
+class ValidationFilter(admin.SimpleListFilter):
+    """Situação da validação pelo composition-engine, em qualquer analítico da composição."""
+
+    title = 'validação (composition-engine)'
+    parameter_name = 'validacao'
+
+    def lookups(self, request, model_admin):
+        return [*CompositionValidation.STATUSES, ('nenhuma', 'Não validada')]
+
+    def queryset(self, request, queryset):
+        value = self.value()
+        if value == 'nenhuma':
+            return queryset.filter(validations__isnull=True)
+        if value in dict(CompositionValidation.STATUSES):
+            return queryset.filter(validations__status=value).distinct()
+        return queryset
+
+
+class CompositionValidationInline(admin.TabularInline):
+    model = CompositionValidation
+    extra = 0
+    can_delete = False
+    fields = ['source_file', 'status', 'computed_cost', 'reference_cost', 'difference', 'message', 'engine_version', 'validated_at']
+    readonly_fields = fields
+    verbose_name_plural = 'Validações pelo composition-engine (por analítico)'
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 class CompositionAdmin(admin.ModelAdmin):
 
     order_by = ['composition_group','source_files',]
-    list_filter = ['composition_group', CompositionIssuesFilter]
+    list_filter = ['composition_group', ValidationFilter, CompositionIssuesFilter]
+    inlines = [CompositionValidationInline]
     search_fields = ['generic_item__code', 'generic_description__description']
     readonly_fields = ['problemas']
 
@@ -213,6 +244,20 @@ class IngestionRunAdmin(ReadOnlyAdmin):
         return format_html('<a href="{}">{} problema(s)</a>', url, total)
 
 
+class CompositionValidationAdmin(ReadOnlyAdmin):
+    """Gravadas pelo composition-engine pela API; no admin, só consulta e exclusão."""
+
+    list_display = ['codigo', 'source_file', 'status', 'computed_cost', 'reference_cost', 'difference', 'engine_version', 'validated_at']
+    list_filter = ['status', 'source_file__data_base', 'source_file__uf', 'engine_version']
+    search_fields = ['composition__generic_item__code', 'message']
+    list_select_related = ['composition__generic_item', 'source_file']
+
+    @admin.display(description='Código', ordering='composition__generic_item__code')
+    def codigo(self, obj):
+        return obj.composition.generic_item.code if obj.composition.generic_item else '-'
+
+
+admin.site.register(CompositionValidation, CompositionValidationAdmin)
 admin.site.register(IngestionRun, IngestionRunAdmin)
 admin.site.register(IngestionIssue, IngestionIssueAdmin)
 admin.site.register(MonetaryValue, MonetaryValueAdmin)

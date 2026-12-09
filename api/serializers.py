@@ -6,7 +6,8 @@ class SourceFileFullyDetailedSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SourceFile
-        fields = ['id', 'methodology',  'uf', 'data_base', 'source_file','type_system', 'type_file', 'status']
+        fields = ['id', 'methodology',  'uf', 'data_base', 'source_file','type_system', 'type_file', 'status',
+                  'original_name', 'sha256', 'file_format', 'uploaded_at']
 
 
 class SourceFilePartiallyDetailedSerializer(serializers.ModelSerializer):

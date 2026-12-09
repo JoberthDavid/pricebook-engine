@@ -1,0 +1,174 @@
+"""Endpoint de validações das composições (gravado pelo composition-engine)."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from rest_framework.test import APIClient
+
+from core.models import Composition, CompositionValidation, GenericItem, SourceFile, Unit
+
+URL = "/validacoes-composicoes/"
+TOKEN = "segredo-de-teste"
+
+
+@pytest.fixture
+def engine(settings):
+    settings.COMPOSITION_ENGINE_TOKEN = TOKEN
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Token {TOKEN}")
+    return client
+
+
+@pytest.fixture
+def analytic(db):
+    an = SourceFile.objects.create(
+        methodology="SC", uf="DF", type_system="ON", type_file="AN", data_base=date(2023, 7, 1), source_file="an.xlsx"
+    )
+    unit = Unit.objects.create(unit="m³")
+    for code in ("0307731", "0307732"):
+        composition = Composition.objects.create(
+            generic_item=GenericItem.objects.create(code=code),
+            unit=unit,
+            production=Decimal("1"),
+            composition_group="03",
+        )
+        composition.source_files.add(an)
+    return an
+
+
+def batch(source_file, *results, version="1.0.0"):
+    return {"source_file": source_file.pk, "engine_version": version, "results": list(results)}
+
+
+def result(code="0307731", status="VA", computed="10.00000", reference="10.00000", message=""):
+    return {"code": code, "status": status, "computed_cost": computed, "reference_cost": reference, "message": message}
+
+
+def post(client, payload):
+    return client.post(URL, payload, format="json")
+
+
+@pytest.mark.django_db
+def test_saves_results_and_computes_the_difference(engine, analytic):
+    response = post(engine, batch(analytic, result(), result("0307732", "DI", "12.50000", "12.00000", "material")))
+
+    assert response.status_code == 200, response.content
+    assert response.json() == {"saved": 2, "errors": []}
+    divergent = CompositionValidation.objects.get(composition__generic_item__code="0307732")
+    assert (divergent.status, divergent.difference, divergent.message, divergent.engine_version) == (
+        "DI",
+        Decimal("0.50000"),
+        "material",
+        "1.0.0",
+    )
+
+
+@pytest.mark.django_db
+def test_validating_again_replaces_the_previous_result(engine, analytic):
+    post(engine, batch(analytic, result(status="DI", computed="11")))
+    response = post(engine, batch(analytic, result(status="VA"), version="1.1.0"))
+
+    assert response.json()["saved"] == 1
+    (validation,) = CompositionValidation.objects.all()
+    assert (validation.status, validation.difference, validation.engine_version) == ("VA", Decimal(0), "1.1.0")
+
+
+@pytest.mark.django_db
+def test_unknown_and_repeated_codes_are_reported_without_blocking_the_others(engine, analytic):
+    response = post(engine, batch(analytic, result(), result("9999999"), result()))
+
+    assert response.json() == {
+        "saved": 1,
+        "errors": [
+            {"code": "9999999", "error": "composição não encontrada neste analítico"},
+            {"code": "0307731", "error": "código repetido no envio; vale o primeiro"},
+        ],
+    }
+
+
+@pytest.mark.django_db
+def test_costs_are_optional_for_calculation_errors(engine, analytic):
+    response = post(engine, batch(analytic, {"code": "0307731", "status": "ER", "message": "insumo sem preço"}))
+
+    assert response.json()["saved"] == 1
+    validation = CompositionValidation.objects.get()
+    assert (validation.status, validation.computed_cost, validation.difference) == ("ER", None, None)
+
+
+@pytest.mark.django_db
+def test_only_analytic_files_are_accepted(engine, analytic):
+    synthetic = SourceFile.objects.create(
+        methodology="SC", uf="DF", type_system="ON", type_file="SI", data_base=date(2023, 7, 1), source_file="si.xlsx"
+    )
+    response = post(engine, batch(synthetic, result()))
+
+    assert response.status_code == 400 and "analítico" in str(response.json()["source_file"])
+
+
+@pytest.mark.django_db
+def test_invalid_status_is_rejected(engine, analytic):
+    assert post(engine, batch(analytic, result(status="OK"))).status_code == 400
+    assert not CompositionValidation.objects.exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("header", [None, "Token errado", f"Bearer {TOKEN}"])
+def test_writing_requires_the_token(settings, analytic, header):
+    settings.COMPOSITION_ENGINE_TOKEN = TOKEN
+    client = APIClient()
+    if header:
+        client.credentials(HTTP_AUTHORIZATION=header)
+
+    assert post(client, batch(analytic, result())).status_code in (401, 403)
+    assert not CompositionValidation.objects.exists()
+
+
+@pytest.mark.django_db
+def test_writing_is_off_without_a_configured_token(settings, analytic):
+    settings.COMPOSITION_ENGINE_TOKEN = ""
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION="Token ")
+
+    assert post(client, batch(analytic, result())).status_code in (401, 403)
+
+
+@pytest.mark.django_db
+def test_reading_is_open_and_filterable(engine, analytic):
+    post(engine, batch(analytic, result(), result("0307732", "DI", "2", "1")))
+    anonymous = APIClient()
+
+    everything = anonymous.get(URL).json()
+    divergent = anonymous.get(URL, {"status": "DI"}).json()
+    by_code = anonymous.get(URL, {"code": "0307731", "data_base": "2023-07-01", "uf": "DF"}).json()
+
+    assert everything["count"] == 2
+    assert [row["code"] for row in divergent["results"]] == ["0307732"]
+    (row,) = by_code["results"]
+    assert (row["status"], row["source_file"], row["data_base"], row["uf"]) == ("VA", analytic.pk, "2023-07-01", "DF")
+
+
+@pytest.mark.django_db
+def test_admin_filter_by_validation(admin_client, engine, analytic, settings):
+    from django.urls import reverse
+
+    from ingestion.tests.test_upload import TEST_STORAGES
+
+    settings.STORAGES = TEST_STORAGES
+    post(engine, batch(analytic, result("0307732", "DI", "2", "1")))
+    url = reverse("admin:core_composition_changelist")
+
+    def codes(value):
+        response = admin_client.get(url, {"validacao": value})
+        assert response.status_code == 200
+        return sorted(c.generic_item.code for c in response.context["cl"].result_list)
+
+    assert codes("DI") == ["0307732"]
+    assert codes("VA") == []
+    assert codes("nenhuma") == ["0307731"]
+    assert admin_client.get(reverse("admin:core_compositionvalidation_changelist")).status_code == 200
+    composition = Composition.objects.get(generic_item__code="0307732")
+    page = admin_client.get(reverse("admin:core_composition_change", args=[composition.pk]))
+    assert page.status_code == 200 and "Validações pelo composition-engine" in page.content.decode()

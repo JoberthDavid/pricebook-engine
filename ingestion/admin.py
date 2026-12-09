@@ -23,7 +23,7 @@ from django.utils.translation import ngettext
 
 from core.models import IngestionRun, SourceFile
 from ingestion import jobs, upload
-from ingestion.forms import DataBaseUploadForm
+from ingestion.forms import DataBaseUploadForm, SourceFileAdminForm
 
 WORKER_HINT = "O processamento é feito pelo worker (python manage.py run_worker); acompanhe em Processamentos."
 
@@ -53,7 +53,11 @@ class IngestionRunInline(admin.TabularInline):
 
 class SourceFileAdmin(admin.ModelAdmin):
 
-    list_display = [ str, 'status', 'last_ingestion']
+    form = SourceFileAdminForm
+    list_display = [ str, 'original_name', 'file_format', 'uploaded_at', 'status', 'last_ingestion']
+    list_filter = ['status', 'file_format', 'type_file', 'uf']
+    search_fields = ['original_name', 'sha256']
+    readonly_fields = ['original_name', 'sha256', 'file_format', 'uploaded_at']
     inlines = [IngestionRunInline]
     order_by = 'data_base'
     date_hierarchy = 'data_base'
@@ -112,6 +116,11 @@ class SourceFileAdmin(admin.ModelAdmin):
             "plan": plan,
         }
         return TemplateResponse(request, "admin/core/sourcefile/upload_data_base.html", context)
+
+    def save_model(self, request, obj, form, change):
+        for name, value in getattr(form, "details", {}).items():
+            setattr(obj, name, value)
+        super().save_model(request, obj, form, change)
 
     @admin.display(description='Último processamento')
     def last_ingestion(self, obj: SourceFile):

@@ -76,7 +76,6 @@ def create_source_file(
     type_system=ONERADO,
     type_file=ANALITICO,
     status=False,
-    number_of_lines_to_skip=0,
 ):
     """
     Cria uma SourceFile válida para os testes.
@@ -93,7 +92,6 @@ def create_source_file(
         type_system=type_system,
         type_file=type_file,
         status=status,
-        number_of_lines_to_skip=number_of_lines_to_skip,
     )
 
 
@@ -192,17 +190,12 @@ class SourceFileModelTests(TestCase):
         self.assertEqual(source_file.type_system, ONERADO)
         self.assertEqual(source_file.type_file, ANALITICO)
         self.assertFalse(source_file.status)
-        self.assertEqual(source_file.number_of_lines_to_skip, 0)
 
     def test_default_status(self):
         source_file = create_source_file()
 
         self.assertFalse(source_file.status)
 
-    def test_default_number_of_lines_to_skip(self):
-        source_file = create_source_file()
-
-        self.assertEqual(source_file.number_of_lines_to_skip, 0)
 
     def test_format_data_base(self):
         source_file = create_source_file(

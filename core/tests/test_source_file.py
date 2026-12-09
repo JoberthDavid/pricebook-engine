@@ -25,7 +25,6 @@ def create_source_file(
     type_system=ONERADO,
     type_file=ANALITICO,
     status=False,
-    number_of_lines_to_skip=0,
 ):
     """
     Create the minimum SourceFile required by the tests.
@@ -42,7 +41,6 @@ def create_source_file(
         type_system=type_system,
         type_file=type_file,
         status=status,
-        number_of_lines_to_skip=number_of_lines_to_skip,
     )
 
 
@@ -145,11 +143,6 @@ class SourceFileTests(TestCase):
 
         self.assertFalse(
             source_file.status,
-        )
-
-        self.assertEqual(
-            source_file.number_of_lines_to_skip,
-            0,
         )
 
     def test_duplicate_unique_combination_is_rejected(self):

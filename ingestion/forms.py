@@ -7,6 +7,8 @@ from datetime import date
 
 from django import forms
 
+from core.models import SourceFile
+
 from structures.choices import METHODOLOGY, SICRO, UF
 
 UF_CHOICES = UF
@@ -56,3 +58,32 @@ class DataBaseUploadForm(forms.Form):
             return date(int(year), int(month), 1)
         except ValueError:
             raise forms.ValidationError("Mês inválido.") from None
+
+
+class SourceFileAdminForm(forms.ModelForm):
+    """
+    Cadastro de um arquivo só, pelo admin. Ao receber um arquivo novo,
+    calcula nome original, SHA-256 e formato (upload.describe) e recusa
+    conteúdo idêntico ao de outro arquivo já enviado.
+    """
+
+    class Meta:
+        model = SourceFile
+        exclude = ["original_name", "sha256", "file_format", "uploaded_at"]
+
+    def clean_source_file(self):
+        from ingestion import upload
+
+        uploaded = self.cleaned_data.get("source_file")
+        self.details = {}
+        if uploaded is None or "source_file" not in self.changed_data:
+            return uploaded
+        uploaded.seek(0)
+        content = uploaded.read()
+        uploaded.seek(0)
+        details = upload.describe(content, uploaded.name)
+        existing = upload.identical_to(details["sha256"], exclude_pk=self.instance.pk)
+        if existing is not None:
+            raise forms.ValidationError(f"Conteúdo idêntico ao de {existing}, já enviado.")
+        self.details = details
+        return uploaded

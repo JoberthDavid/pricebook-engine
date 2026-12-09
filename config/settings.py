@@ -111,6 +111,10 @@ TEMPLATES = [
 ]
 
 
+# Token que o composition-engine envia para gravar validações de
+# composições (POST /validacoes-composicoes/). Vazio: gravação desligada.
+COMPOSITION_ENGINE_TOKEN = config('COMPOSITION_ENGINE_TOKEN', default='')
+
 REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.LimitOffsetPagination',
     'PAGE_SIZE': 20,
