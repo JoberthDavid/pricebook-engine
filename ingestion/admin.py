@@ -7,7 +7,6 @@ aparece na mesma seção de antes. O título do site é definido em
 core/admin.py.
 """
 
-from django.conf import settings
 from django.contrib import admin, messages
 from django.db import transaction
 from django.db.models import QuerySet
@@ -58,7 +57,6 @@ class SourceFileAdmin(admin.ModelAdmin):
                 methodology=data["methodology"],
                 uf=data["uf"],
                 data_base=data["data_base"],
-                reader=getattr(settings, "PRICEBOOK_READER", "calamine"),
             )
             if plan.ok:
                 with transaction.atomic():

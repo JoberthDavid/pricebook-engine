@@ -26,7 +26,14 @@ from datetime import date
 
 from parsers.base import Identification
 from parsers.readers import get_reader
-from structures.choices import ANALITICO, DESONERADO, MATERIAL, NAO_APLICAVEL, ONERADO, SICRO
+from structures.choices import (
+    ANALITICO,
+    DESONERADO,
+    MATERIAL,
+    NAO_APLICAVEL,
+    ONERADO,
+    SICRO,
+)
 
 HEADER_ROWS = 12
 
@@ -116,8 +123,8 @@ def _synthetic_parsers():
     return (SicroCompositionsParser(), SicroMaterialsParser(), SicroWorkmenParser(), SicroEquipmentParser())
 
 
-def identify(content: bytes, reader: str = "calamine") -> Identification | None:
-    sheet_reader = get_reader(reader)
+def identify(content: bytes) -> Identification | None:
+    sheet_reader = get_reader()
     sheets = sheet_reader.sheet_names(content)
     rows = []
     for row in sheet_reader.iter_rows(content, sheets[0] if sheets else None):

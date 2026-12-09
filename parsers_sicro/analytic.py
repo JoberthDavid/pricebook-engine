@@ -10,9 +10,10 @@ Cada composição ocupa um bloco de linhas:
     AUXILIARES / E - TEMPO FIXO / F - MOMENTO DE TRANSPORTE ...
 
 O caminho antigo (BasicDataCompositionPreparer e AllocationPreparer em
-core/usefuls/processing_file.py) lê o arquivo duas vezes: na primeira,
-guarda FIC, produção/unidade e código em listas separadas e as junta
-pela posição; na segunda, distribui os insumos pela composição aberta.
+core/usefuls/processing_file.py, removido na fase 7) lia o arquivo duas
+vezes: na primeira, guardava FIC, produção/unidade e código em listas
+separadas e as juntava pela posição; na segunda, distribuía os insumos
+pela composição aberta.
 
 Aqui:
 
@@ -99,7 +100,7 @@ class SicroAnalyticParser:
     type_file = FileType.ANALITICO
 
     def parse(self, content: bytes, context: ParseContext) -> ParseResult:
-        reader = get_reader(context.reader)
+        reader = get_reader()
         sheet = context.sheet_name or reader.sheet_names(content)[0]
         builder = ResultBuilder(str(self.methodology), str(self.type_file))
 

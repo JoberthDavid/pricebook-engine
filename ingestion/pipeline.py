@@ -6,8 +6,8 @@ Caminho novo de processamento: parser registrado + gravação.
                                                        ▼
                                    transaction.atomic(): writers ──▶ banco
 
-A escolha entre este caminho e o antigo é feita por tipo de arquivo em
-`settings.PRICEBOOK_NEW_PIPELINE` (ver ingestion/tasks.py).
+É o único caminho desde a fase 7, que removeu o processamento antigo com
+pandas.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
-from django.conf import settings
 from django.db import transaction
 
 from core.models import SourceFile
@@ -71,7 +70,6 @@ def parse(content: bytes, source_file: SourceFile) -> ParseResult:
         uf=source_file.uf,
         type_system=source_file.type_system,
         data_base=source_file.data_base,
-        reader=getattr(settings, "PRICEBOOK_READER", "calamine"),
     )
     return parser.parse(content, context)
 
@@ -138,6 +136,3 @@ def process(content: bytes, source_file: SourceFile) -> IngestReport:
         logger.warning("  %s", issue)
     return report
 
-
-def uses_new_pipeline(type_file: str) -> bool:
-    return type_file in getattr(settings, "PRICEBOOK_NEW_PIPELINE", ())

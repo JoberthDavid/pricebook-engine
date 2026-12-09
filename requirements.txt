@@ -15,24 +15,14 @@ django-storages==1.14.6
 # Banco de dados
 dj-database-url==2.2.0
 psycopg[binary]==3.2.1
-SQLAlchemy==2.0.36
 
 # Produção
 gunicorn==23.0.0
 whitenoise==6.9.0
 
-# Processamento de dados
-pandas==2.2.3
-numpy==2.1.1
-
-# Arquivos Excel
-# python-calamine: leitor padrão do parser novo (D3). 0.8.3 é a última
-# versão que aceita Python 3.10.
+# Leitura das planilhas (D3). 0.8.3 é a última versão que aceita
+# Python 3.10.
 python-calamine==0.8.3
-openpyxl==3.1.5
-xlrd==2.0.1
-pyxlsb==1.0.10
-odfpy==1.4.1
 
 # Configuração
 python-decouple==3.8

@@ -1,27 +1,23 @@
 """
-Leitores de planilha (docs/arquitetura-parser.md, 5.4).
+Leitor de planilha (docs/arquitetura-parser.md, 5.4).
 
 Um leitor transforma os bytes do arquivo em linhas de células. Ele não
 interpreta nada: código, dinheiro e quantidade são tipados pelo parser,
 com as funções de `structures`.
 
-Para que os leitores sejam intercambiáveis, os dois entregam as mesmas
-células, normalizadas por `normalize_cell`:
+O leitor é o python-calamine (decisão D3; desde a fase 7, o único). O
+protocolo `SheetReader` continua, para que outro leitor possa entrar sem
+mudar os parsers. As células saem normalizadas por `normalize_cell`:
 
-- célula vazia vira `None` (o calamine devolve "", o openpyxl `None`);
+- célula vazia vira `None` (o calamine devolve "");
 - número sem parte fracionária vira `int` (no xlsx, o calamine devolve
-  todo número como float, e o openpyxl devolve int quando não há casa
-  decimal);
-- data e hora à meia-noite viram `date` (o calamine já devolve `date`, o
-  openpyxl devolve `datetime`);
+  todo número como float);
+- data e hora à meia-noite viram `date`;
 - o resto passa como veio (texto sem `strip`, float, bool…).
 
 Cada linha vem com o número que o Excel mostra (`Row.number`, a partir
 de 1), sem as células vazias do fim. Linhas vazias no meio aparecem com
 `cells == ()`. As do fim da planilha são descartadas.
-
-Leitor padrão: python-calamine (decisão D3). O openpyxl fica como
-reserva e é comparado com ele na suíte de testes.
 """
 
 from __future__ import annotations
@@ -79,20 +75,14 @@ def normalized_rows(raw_rows: Iterable[Iterable[object]]) -> Iterator[Row]:
 
 
 def get_reader(name: str = DEFAULT_READER) -> SheetReader:
-    # Importados aqui para que um leitor sem a biblioteca instalada não
-    # impeça o uso do outro.
     if name == "calamine":
         from parsers.readers.calamine import CalamineReader
 
         return CalamineReader()
-    if name == "openpyxl":
-        from parsers.readers.openpyxl import OpenpyxlReader
-
-        return OpenpyxlReader()
-    raise ValueError(f"leitor desconhecido: {name!r} (use 'calamine' ou 'openpyxl')")
+    raise ValueError(f"leitor desconhecido: {name!r} (disponível: calamine)")
 
 
-READERS = ("calamine", "openpyxl")
+READERS = ("calamine",)
 
 __all__ = [
     "DEFAULT_READER",

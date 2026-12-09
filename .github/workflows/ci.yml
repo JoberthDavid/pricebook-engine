@@ -33,14 +33,14 @@ jobs:
   parser:
     name: Testes do parser (sem banco)
     # structures, parsers e parsers_* são Python puro: rodam sem Django,
-    # sem banco e sem as variáveis de ambiente. Só precisam dos leitores.
+    # sem banco e sem as variáveis de ambiente. Só precisam do leitor.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.10"
-      - run: pip install pytest==8.4.2 python-calamine==0.8.3 openpyxl==3.1.5
+      - run: pip install pytest==8.4.2 python-calamine==0.8.3
       - run: pytest structures/tests parsers/tests parsers_sicro/tests tests
 
   unit:

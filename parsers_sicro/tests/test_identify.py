@@ -1,13 +1,12 @@
 """Identificação das planilhas do SICRO pelo conteúdo (fase 9b)."""
 
-import io
 from datetime import date
 from pathlib import Path
 
-import openpyxl
 import pytest
 
 from parsers.base import Identification
+from parsers.testing import xlsx as make_xlsx
 from parsers_sicro.identify import fold, identify
 
 pytest.importorskip("python_calamine")
@@ -17,13 +16,7 @@ BANNER = "SISTEMA DE CUSTOS REFERENCIAIS DE OBRAS - SICRO"
 
 
 def xlsx(rows, sheet="Sheet1") -> bytes:
-    workbook = openpyxl.Workbook()
-    workbook.active.title = sheet
-    for row in rows:
-        workbook.active.append(row)
-    buffer = io.BytesIO()
-    workbook.save(buffer)
-    return buffer.getvalue()
+    return make_xlsx(rows, sheet=sheet)
 
 
 @pytest.mark.parametrize(
@@ -38,9 +31,8 @@ def xlsx(rows, sheet="Sheet1") -> bytes:
         ("AN.xlsx", "AN", "ON"),
     ],
 )
-@pytest.mark.parametrize("reader", ["calamine", "openpyxl"])
-def test_real_files_match_the_reference_manifest(file_name, type_file, type_system, reader):
-    found = identify((CASE / file_name).read_bytes(), reader)
+def test_real_files_match_the_reference_manifest(file_name, type_file, type_system):
+    found = identify((CASE / file_name).read_bytes())
 
     assert found.ingestible
     assert (found.methodology, found.type_file, found.type_system, found.uf, found.data_base) == (

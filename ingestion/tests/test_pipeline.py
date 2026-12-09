@@ -1,25 +1,23 @@
 """
-Caminho novo de processamento (fase 5): parser + gravação.
+Processamento: parser + gravação (fases 5 e 6).
 
-A equivalência com o caminho antigo em arquivos reais é garantida pelo
-teste de referência. Aqui ficam os comportamentos que a referência não
-exercita: recusa de arquivo com erro, tudo ou nada, repetição, linhas
-duplicadas e a chave por tipo de arquivo.
+O resultado em arquivos reais é garantido pelo teste de referência. Aqui
+ficam os comportamentos que a referência não exercita: recusa de arquivo
+com erro, tudo ou nada, repetição, linhas duplicadas e a tarefa do Celery.
 """
 
 from __future__ import annotations
 
-import io
 from datetime import date
 from decimal import Decimal
 from unittest import mock
 
-import openpyxl
 import pytest
 
 from core.models import GenericDescription, GenericItem, MonetaryValue, SourceFile, Unit
 from ingestion import pipeline, tasks
 from ingestion.reference.runner import _FakeS3
+from parsers.testing import xlsx as make_xlsx
 
 pytest.importorskip("python_calamine")
 
@@ -27,12 +25,7 @@ DATA_BASE = date(2023, 7, 1)
 
 
 def xlsx(rows) -> bytes:
-    workbook = openpyxl.Workbook()
-    for row in rows:
-        workbook.active.append(row)
-    buffer = io.BytesIO()
-    workbook.save(buffer)
-    return buffer.getvalue()
+    return make_xlsx(rows)
 
 
 def source_file(type_file="SI", type_system="ON", name=None) -> SourceFile:
@@ -164,22 +157,18 @@ def test_failure_in_the_middle_rolls_back_everything():
 
 
 @pytest.mark.django_db
-def test_task_uses_new_pipeline_and_sets_status(settings):
-    settings.PRICEBOOK_NEW_PIPELINE = frozenset({"SI"})
+def test_task_processes_and_sets_status():
     sf = source_file("SI")
 
-    with mock.patch.object(tasks, "extract_text_from_xlsx_file") as old_path:
-        assert run_task(sf, xlsx(SI_ROWS)) is True
+    assert run_task(sf, xlsx(SI_ROWS)) is True
 
-    old_path.assert_not_called()
     sf.refresh_from_db()
     assert sf.status is True
     assert GenericItem.objects.count() == 2
 
 
 @pytest.mark.django_db
-def test_task_refuses_file_with_errors_and_keeps_status_false(settings):
-    settings.PRICEBOOK_NEW_PIPELINE = frozenset({"SI"})
+def test_task_refuses_file_with_errors_and_keeps_status_false():
     sf = source_file("SI")
 
     assert run_task(sf, xlsx(SI_ROWS + [["ABC", "x", "un", 1]])) is False
@@ -189,26 +178,11 @@ def test_task_refuses_file_with_errors_and_keeps_status_false(settings):
     assert GenericItem.objects.count() == 0
 
 
-@pytest.mark.django_db
-def test_task_uses_old_path_for_types_out_of_the_setting(settings):
-    settings.PRICEBOOK_NEW_PIPELINE = frozenset()
-    sf = source_file("SI")
-
-    with mock.patch.object(tasks, "extract_text_from_xlsx_file") as old_path, mock.patch.object(
-        pipeline, "process"
-    ) as new_path:
-        assert run_task(sf, xlsx(SI_ROWS)) is True
-
-    old_path.assert_called_once()
-    new_path.assert_not_called()
-
-
-def test_default_setting_covers_every_type():
+def test_old_settings_are_gone():
     from django.conf import settings
 
-    assert settings.PRICEBOOK_NEW_PIPELINE == {"SI", "MA", "MO", "EQ", "AN"}
-    assert settings.PRICEBOOK_READER == "calamine"
-    assert pipeline.uses_new_pipeline("SI") and pipeline.uses_new_pipeline("AN")
+    assert not hasattr(settings, "PRICEBOOK_NEW_PIPELINE")
+    assert not hasattr(settings, "PRICEBOOK_READER")
 
 
 # ----------------------------------------------------------------------

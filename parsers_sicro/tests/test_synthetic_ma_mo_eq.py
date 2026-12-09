@@ -4,16 +4,19 @@ Parsers dos sintéticos de materiais (MA), mão de obra (MO) e equipamentos
 linhas inválidas, duplicidade) está coberta lá.
 """
 
-import io
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-import openpyxl
 import pytest
 
 from parsers.base import ParseContext
-from parsers_sicro.synthetic import SicroEquipmentParser, SicroMaterialsParser, SicroWorkmenParser
+from parsers.testing import xlsx as make_xlsx
+from parsers_sicro.synthetic import (
+    SicroEquipmentParser,
+    SicroMaterialsParser,
+    SicroWorkmenParser,
+)
 
 pytest.importorskip("python_calamine")
 
@@ -21,12 +24,7 @@ CASE = Path(__file__).resolve().parents[2] / "ingestion" / "tests" / "reference_
 
 
 def xlsx(rows) -> bytes:
-    workbook = openpyxl.Workbook()
-    for row in rows:
-        workbook.active.append(row)
-    buffer = io.BytesIO()
-    workbook.save(buffer)
-    return buffer.getvalue()
+    return make_xlsx(rows)
 
 
 def parse(parser, rows, type_file):

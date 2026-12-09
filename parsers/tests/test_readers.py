@@ -1,52 +1,45 @@
 """
-Contrato dos leitores, com uma planilha gerada no próprio teste.
-
-Os testes rodam com cada leitor instalado. Sem o python-calamine, os
-casos dele são ignorados (o CI instala os dois).
+Contrato do leitor, com uma planilha gerada no próprio teste
+(parsers.testing, sem biblioteca de escrita de planilhas).
 """
 
-import importlib.util
-import io
 from datetime import date, datetime, time
 
-import openpyxl
 import pytest
 
 from parsers.base import ReadError, SheetNotFound
-from parsers.readers import DEFAULT_READER, READERS, Row, get_reader, normalize_cell, normalized_rows
+from parsers.readers import (
+    DEFAULT_READER,
+    READERS,
+    Row,
+    get_reader,
+    normalize_cell,
+    normalized_rows,
+)
+from parsers.testing import xlsx
 
+pytest.importorskip("python_calamine")
 
-def _available(name):
-    module = {"calamine": "python_calamine", "openpyxl": "openpyxl"}[name]
-    return importlib.util.find_spec(module) is not None
-
-
-READER_PARAMS = [
-    pytest.param(name, marks=pytest.mark.skipif(not _available(name), reason=f"{name} não instalado"))
-    for name in READERS
-]
+READER_PARAMS = list(READERS)
 
 
 def _workbook() -> bytes:
-    workbook = openpyxl.Workbook()
-    sheet = workbook.active
-    sheet.title = "Relatório"
-    sheet["B2"] = "SICRO"  # dados começam fora de A1
-    sheet["A4"] = "0307731"  # código com zero à esquerda
-    sheet["B4"] = " Concreto  "  # texto sem strip
-    sheet["C4"] = 1.0  # inteiro gravado como float
-    sheet["D4"] = 7.0606
-    sheet["E4"] = 12
-    sheet["A6"] = "M0003"  # linha 5 vazia no meio
-    sheet["B6"] = True
-    sheet["C6"] = datetime(2023, 7, 1)
-    sheet["D6"] = datetime(2023, 7, 1, 13, 30)
-    sheet["A9"] = None  # linhas vazias no fim não aparecem
-    other = workbook.create_sheet("Outra")
-    other["A1"] = "outra planilha"
-    buffer = io.BytesIO()
-    workbook.save(buffer)
-    return buffer.getvalue()
+    return xlsx(
+        {
+            "Relatório": [
+                [],
+                [None, "SICRO"],  # dados começam fora de A1
+                [],
+                ["0307731", " Concreto  ", 1.0, 7.0606, 12],  # zero à esquerda, texto sem strip, 1.0 vira 1
+                [],  # linha vazia no meio
+                ["M0003", True, datetime(2023, 7, 1), datetime(2023, 7, 1, 13, 30)],
+                [],
+                [],
+                [None],  # linhas vazias no fim não aparecem
+            ],
+            "Outra": [["outra planilha"]],
+        }
+    )
 
 
 CONTENT = _workbook()
@@ -89,9 +82,10 @@ def test_invalid_file_is_read_error(name):
 
 
 def test_default_and_unknown_reader():
-    assert DEFAULT_READER == "calamine"
-    with pytest.raises(ValueError, match="leitor desconhecido"):
-        get_reader("pandas")
+    assert DEFAULT_READER == "calamine" and READERS == ("calamine",)
+    for name in ("openpyxl", "pandas"):
+        with pytest.raises(ValueError, match="leitor desconhecido"):
+            get_reader(name)
 
 
 @pytest.mark.parametrize(

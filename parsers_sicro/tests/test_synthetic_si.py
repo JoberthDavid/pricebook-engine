@@ -7,15 +7,14 @@ equivalência linha a linha com o caminho antigo fica em
 ingestion/tests/test_parser_equivalence.py, que precisa do Django.
 """
 
-import io
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-import openpyxl
 import pytest
 
 from parsers.base import ParseContext, Parser, ReadError
+from parsers.testing import xlsx as make_xlsx
 from parsers_sicro import all_parsers
 from parsers_sicro.synthetic import (
     SicroCompositionsParser,
@@ -37,23 +36,13 @@ HEADER = [
 
 
 def xlsx(rows, sheet="Sheet1") -> bytes:
-    workbook = openpyxl.Workbook()
-    worksheet = workbook.active
-    worksheet.title = sheet
-    for row in rows:
-        worksheet.append(row)
-    buffer = io.BytesIO()
-    workbook.save(buffer)
-    return buffer.getvalue()
+    return make_xlsx(rows, sheet=sheet)
 
 
-def parse(rows, reader="calamine", **context):
+def parse(rows, **context):
     content = xlsx(rows)
-    ctx = ParseContext("SC", "SI", "DF", "ON", date(2023, 7, 1), reader=reader, **context)
+    ctx = ParseContext("SC", "SI", "DF", "ON", date(2023, 7, 1), **context)
     return SicroCompositionsParser().parse(content, ctx)
-
-
-READERS = ["calamine", "openpyxl"]
 
 
 def setup_module():
@@ -77,8 +66,7 @@ def test_contract_and_registration_list():
 # ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("reader", READERS)
-def test_reads_rows_after_header(reader):
+def test_reads_rows_after_header():
     result = parse(
         HEADER
         + [
@@ -86,7 +74,6 @@ def test_reads_rows_after_header(reader):
             ["4011209", "Base de solo", " m³ ", "1.234,56"],
             ["5914655", "Transporte", "tkm", "-"],
         ],
-        reader=reader,
     )
 
     assert result.ok and result.issues == ()
@@ -236,11 +223,10 @@ def test_matches_pattern():
 # ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("reader", READERS)
-def test_real_file_df_2023_07(reader):
+def test_real_file_df_2023_07():
     content = REAL_SI.read_bytes()
     result = SicroCompositionsParser().parse(
-        content, ParseContext("SC", "SI", "DF", "ON", date(2023, 7, 1), reader=reader)
+        content, ParseContext("SC", "SI", "DF", "ON", date(2023, 7, 1))
     )
 
     assert result.ok and result.issues == ()

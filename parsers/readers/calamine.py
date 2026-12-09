@@ -1,10 +1,11 @@
 """
-Leitor padrão: python-calamine (decisão D3).
+Leitor de planilha: python-calamine (decisão D3).
 
 Fixado na 0.8.3, a última versão que aceita Python 3.10 (a partir da
 0.9.0 o mínimo é 3.11). Medido nas planilhas de DF 07/2023: o analítico
 (214.904 linhas) é lido em 1,6 s, contra 22 s do openpyxl, com valores
-idênticos.
+idênticos aos dele (comparação feita antes da remoção do openpyxl, na
+fase 7).
 
 `to_python(skip_empty_area=False)` começa na célula A1, então a posição
 da linha na lista é o número da linha no Excel menos 1.

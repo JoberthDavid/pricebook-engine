@@ -1,7 +1,8 @@
 """
 Parsers dos sintéticos do SICRO.
 
-Reproduz `prepare_synthetic_dataframe` (core/usefuls/synthetic_validator.py):
+Reproduz `prepare_synthetic_dataframe`, do caminho antigo com pandas
+(core/usefuls/synthetic_validator.py, removido na fase 7):
 
 1. a primeira linha que passa no detector do tipo abre os dados (as
    linhas antes dela, como o cabeçalho do DNIT, são ignoradas);
@@ -112,7 +113,7 @@ class SicroSyntheticParser:
     # ------------------------------------------------------------------
 
     def parse(self, content: bytes, context: ParseContext) -> ParseResult:
-        reader = get_reader(context.reader)
+        reader = get_reader()
         sheet = context.sheet_name or reader.sheet_names(content)[0]
         builder = ResultBuilder(str(self.methodology), str(self.type_file))
 

@@ -15,9 +15,8 @@ from parsers.base import Identification, Parser
 _registry: dict[tuple[str, str], Parser] = {}
 
 # Funções que reconhecem um arquivo pelo conteúdo, uma por metodologia.
-# Recebem os bytes e o nome do leitor; devolvem None se o arquivo não é
-# da metodologia delas.
-Identifier = Callable[[bytes, str], "Identification | None"]
+# Recebem os bytes; devolvem None se o arquivo não é da metodologia delas.
+Identifier = Callable[[bytes], "Identification | None"]
 _identifiers: list[Identifier] = []
 
 
@@ -65,10 +64,10 @@ def register_identifier(identifier: Identifier) -> None:
         _identifiers.append(identifier)
 
 
-def identify(content: bytes, reader: str = "calamine") -> Identification | None:
+def identify(content: bytes) -> Identification | None:
     """A identificação da primeira metodologia que reconhecer o arquivo."""
     for identifier in _identifiers:
-        found = identifier(content, reader)
+        found = identifier(content)
         if found is not None:
             return found
     return None

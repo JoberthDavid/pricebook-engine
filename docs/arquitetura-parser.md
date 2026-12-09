@@ -355,7 +355,7 @@ class SheetReader(Protocol):
 - Os dois leitores entregam **as mesmas células**: vazio vira `None` (o calamine devolve `""`), número sem fração vira `int` (o calamine devolve todo número do xlsx como `float`) e data à meia-noite vira `date`. Cada linha traz o número que o Excel mostra, para as mensagens de erro.
 - Os leitores ficam atrás do protocolo e podem ser trocados por configuração. O teste de equivalência entre os dois leitores entra na suíte do app.
 
-> **D3 (decidida):** `python-calamine` é o leitor padrão. Nas 7 planilhas de DF 07/2023, os dois leitores devolveram os mesmos valores, e o calamine levou 1,7 s no total contra 23,2 s do openpyxl (1,6 s contra 22,1 s só no analítico). Versão fixada em **0.8.3**, a última que aceita Python 3.10 (a partir da 0.9.0 o mínimo é 3.11). O `openpyxl` fica como reserva, e a equivalência entre os dois roda na suíte do `parsers` com as planilhas reais.
+> **D3 (decidida):** `python-calamine` é o leitor padrão. Nas 7 planilhas de DF 07/2023, os dois leitores devolveram os mesmos valores, e o calamine levou 1,7 s no total contra 23,2 s do openpyxl (1,6 s contra 22,1 s só no analítico). Versão fixada em **0.8.3**, a última que aceita Python 3.10 (a partir da 0.9.0 o mínimo é 3.11). O `openpyxl` fica como reserva, e a equivalência entre os dois roda na suíte do `parsers` com as planilhas reais. **Fase 7:** o openpyxl saiu do projeto; o calamine é o único leitor. Os testes geram planilhas com `parsers/testing.py`, que escreve xlsx só com a biblioteca padrão.
 
 ---
 
@@ -451,7 +451,7 @@ O que hoje está em `processing_file.py` e `data_structure.py` (os `*Preparer`) 
 ingestion/
 ├── pipeline.py        # parse(), ingest(result, source_file) -> IngestReport, process()
 ├── writers.py         # bulk_create por tipo de model (uma consulta por passo)
-└── tasks.py           # escolhe o caminho por tipo de arquivo (PRICEBOOK_NEW_PIPELINE)
+└── tasks.py           # tarefas do Celery: um arquivo e uma data-base inteira
 ```
 
 > Implementado na fase 5 para os sintéticos e na fase 6 para o analítico. As consultas de apoio (unidades, itens e descrições) ficaram dentro de `writers.py`, uma por passo, e o relatório (`IngestReport`) em `pipeline.py`. No analítico, códigos, descrições e unidades que a data-base não tem recusam o arquivo antes de gravar (o caminho antigo parava com `KeyError` no meio); ciclos entre composições viram aviso, porque o caminho antigo não os verifica e recusar mudaria quais arquivos são aceitos.
@@ -527,14 +527,14 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 | 2b | Separação do `core` por domínio: `api` (consulta) e `ingestion` (tarefa, admin do `SourceFile`, referência). Models ficam no `core` | **Concluída.** URLs, nome da tarefa do Celery e banco sem mudança; referência verde |
 | 3 | `parsers_sicro`: **SI** | **Concluída.** Leitura idêntica à preparação antiga nas 6.370 linhas do SI de DF 07/2023 (`ingestion/tests/test_parser_equivalence.py`). A gravação no banco é conferida pela referência na fase 5 |
 | 4 | `parsers_sicro`: **MA, MO, EQ** | **Concluída.** Leitura idêntica à preparação antiga nos 5 arquivos (MA, MO e EQ sem e com desoneração) de DF 07/2023. A gravação no banco é conferida pela referência na fase 5 |
-| 5 | `ingestion` ligado por tipo de arquivo, com flag (`PRICEBOOK_NEW_PIPELINE = {"SI", "MA", …}`) | **Concluída.** Padrão SI, MA, MO e EQ no caminho novo; referência de DF 07/2023 reproduzida pelo caminho antigo e pelo configurado |
+| 5 | `ingestion` ligado por tipo de arquivo, com flag (`PRICEBOOK_NEW_PIPELINE = {"SI", "MA", …}`) | **Concluída.** Padrão SI, MA, MO e EQ no caminho novo; referência de DF 07/2023 reproduzida pelo caminho antigo e pelo configurado (a chave saiu na fase 7) |
 | 6 | `parsers_sicro`: **ANALÍTICO** (máquina de estados), com validação do grafo | **Concluída.** 6.370 composições e 61.128 insumos idênticos à leitura antiga; referência de DF 07/2023 reproduzida com todos os tipos pelo caminho novo |
-| 7 | Remoção do caminho antigo: `processing_file.py`, `data_structure.py`, validadores baseados em pandas | pandas, numpy, openpyxl\* e xlrd fora do `requirements.txt` |
+| 7 | Remoção do caminho antigo: `processing_file.py`, `data_structure.py`, validadores baseados em pandas | **Concluída.** pandas, numpy, openpyxl, xlrd, pyxlsb, odfpy e SQLAlchemy fora do `requirements.txt`; chaves `PRICEBOOK_NEW_PIPELINE` e `PRICEBOOK_READER` removidas; referência de DF 07/2023 verde |
 | 8 (opcional) | `tree.py`, `parsers_sinapi` | — |
 | 9a | Ordem de processamento por data-base (seção 13.2): tarefa `process_data_base`, trava, verificação no analítico, ação "Processar data-base" | **Concluída.** Analítico recusado sem os quatro sintéticos processados; ordem do caso `df-2023-07` testada |
 | 9b | Envio de todos os arquivos num só request, com identificação pelo conteúdo (seção 13.4) | **Concluída.** "Enviar data-base" no admin; os 10 relatórios de DF 07/2023 identificados (7 ingeridos, 3 ignorados) |
 
-\* O openpyxl só sai se o calamine ficar como leitor único; a reserva pode ser dispensada na fase 7.
+\* Saiu na fase 7, junto com o caminho antigo: o calamine ficou como leitor único.
 
 Os dois caminhos convivem entre as fases 3 e 7. A flag permite voltar ao caminho antigo para um tipo de arquivo sem novo deploy de código.
 
@@ -546,7 +546,7 @@ Os dois caminhos convivem entre as fases 3 e 7. A flag permite voltar ao caminho
 |---|---|---|
 | D1 | `structures` como app Django (sem models) ou pacote Python simples | App sem models, por organização, mantendo a proibição de importar Django |
 | D2 | Um app por metodologia (`parsers_sicro`) ou app único com subpacotes | Um app por metodologia: o plug and play usa o `INSTALLED_APPS` do próprio Django |
-| D3 | Leitor padrão: `python-calamine` ou `openpyxl` | **Decidida:** `python-calamine` 0.8.3, com `openpyxl` como reserva |
+| D3 | Leitor padrão: `python-calamine` ou `openpyxl` | **Decidida:** `python-calamine` 0.8.3, único leitor desde a fase 7 |
 | D4 | Associação de FIC e produção a cada composição no ANALÍTICO | Reproduzir exatamente o comportamento atual e documentar a regra em `layout.py` |
 | D5 | Relatório de processamento e status com mais estados no `SourceFile` | **Descartada:** a modelagem do banco não muda. O relatório vai para o log |
 | D6 | Extrair `structures` e `parsers*` para um repositório próprio | Não por enquanto. Só se outro serviço precisar ler planilhas SICRO diretamente |

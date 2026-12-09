@@ -38,7 +38,7 @@ Sem as planilhas, ou sem o `expected.json.gz`, o teste do caso é ignorado (skip
 
 ## Gravar a referência
 
-A referência precisa ser gravada com o **código atual** (caminho com pandas), antes de qualquer mudança no processamento:
+A referência é gravada com o código atual. O caso `df-2023-07` foi gravado pelo caminho antigo, com pandas, e por isso também prova que o caminho novo reproduz o antigo. Um caso novo, gravado depois da fase 7, só fixa o comportamento atual: serve para detectar mudanças futuras, não para comparar com o código removido.
 
 ```bash
 PRICEBOOK_REFERENCE_UPDATE=1 pytest -m reference -rs
@@ -50,7 +50,7 @@ Não regrave a referência para fazer um teste passar. Uma diferença precisa se
 
 ## Conferir
 
-Cada caso roda duas vezes: pelo caminho antigo (pandas) e pelo caminho configurado em `PRICEBOOK_NEW_PIPELINE` (por padrão, todos os tipos pelos parsers novos). Os dois precisam reproduzir a referência.
+Desde a fase 7 só existe o caminho novo (parsers e ingestion). As referências existentes foram gravadas pelo caminho antigo, com pandas, antes da remoção: continuar batendo com elas é a garantia de que o comportamento não mudou.
 
 ```bash
 pytest -m reference                                   # só os casos de referência

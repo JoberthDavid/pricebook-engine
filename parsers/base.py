@@ -24,7 +24,6 @@ class ParseContext:
     type_system: str  # ON / DS / NA
     data_base: date
     sheet_name: str | None = None  # None: a primeira planilha
-    reader: str = "calamine"  # leitor de planilha (parsers.readers.READERS)
 
 
 @runtime_checkable

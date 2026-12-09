@@ -5,11 +5,9 @@ plano (tudo ou nada) e a página do admin.
 
 from __future__ import annotations
 
-import io
 from datetime import date
 from unittest import mock
 
-import openpyxl
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
@@ -19,6 +17,7 @@ from core.models import SourceFile
 from ingestion import tasks, upload
 from ingestion.forms import UF_CHOICES, DataBaseUploadForm
 from ingestion.reference.cases import discover_cases
+from parsers.testing import xlsx as make_xlsx
 
 pytest.importorskip("python_calamine")
 
@@ -41,17 +40,12 @@ def real_files(names=None) -> list[SimpleUploadedFile]:
 
 
 def social_charges() -> SimpleUploadedFile:
-    workbook = openpyxl.Workbook()
-    workbook.active.title = "Encargos"
-    for row in (
+    rows = [
         ["CGCIT", "SISTEMA DE CUSTOS REFERENCIAIS DE OBRAS - SICRO"],
         ["Distrito Federal - Julho/2023"],
         ["Código", "Descrição", "Unid.", "Encargos Sociais (%)"],
-    ):
-        workbook.active.append(row)
-    buffer = io.BytesIO()
-    workbook.save(buffer)
-    return SimpleUploadedFile("DF_07-2023_Encargos_Sociais.xlsx", buffer.getvalue())
+    ]
+    return SimpleUploadedFile("DF_07-2023_Encargos_Sociais.xlsx", make_xlsx(rows, sheet="Encargos"))
 
 
 def plan(files, uf="DF", data_base=DATA_BASE):

@@ -1,7 +1,8 @@
 """
 Layout dos sintéticos do SICRO: colunas, detector e valores monetários.
 
-Os valores reproduzem o caminho antigo (`core/usefuls/synthetic_validator.py`:
+Os valores reproduzem o caminho antigo, removido na fase 7
+(`core/usefuls/synthetic_validator.py`:
 ROW_VALIDATORS, COLUMNS_BY_TYPE e NUMERIC_COLUMNS_BY_TYPE; e
 `core/usefuls/processing_file.py`: MonetaryValuePreparer). Mudar algo
 aqui muda o que é lido, e os testes de equivalência e de referência

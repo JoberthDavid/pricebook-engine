@@ -2,7 +2,8 @@
 Gravação dos registros dos parsers nos models do core.
 
 Reproduz, passo a passo, a gravação dos sintéticos do caminho antigo
-(`FileXlsxProcessor` em core/usefuls/processing_file.py):
+(`FileXlsxProcessor` em core/usefuls/processing_file.py, removido na
+fase 7):
 
 1. unidades (`UnitPreparer`: get_or_create por linha);
 2. itens por código (`GenericItemPreparer`);
@@ -132,7 +133,8 @@ def write_synthetic(result: ParseResult, source_file: SourceFile) -> SyntheticCo
 #
 # Reproduz BasicDataCompositionPreparer e AllocationPreparer
 # (core/usefuls/processing_file.py) e os Input*Preparer
-# (core/usefuls/data_structure.py), com as mesmas consultas:
+# (core/usefuls/data_structure.py), ambos removidos na fase 7, com as
+# mesmas consultas:
 #
 # 1. composições: item do SI da data-base, descrição da data-base pelo
 #    texto, unidade pelo nome; bulk_create com ignore_conflicts;

@@ -5,15 +5,14 @@ blocos gerados cobrem cada regra e os casos de borda, inclusive os
 blocos malformados da D4.
 """
 
-import io
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-import openpyxl
 import pytest
 
 from parsers.base import ParseContext
+from parsers.testing import xlsx as make_xlsx
 from parsers_sicro.analytic import SicroAnalyticParser
 from structures.records import SourceRef
 
@@ -37,24 +36,18 @@ def head(code, description="Composição", production=2, unit="m³", fic=None):
 
 
 def xlsx(rows) -> bytes:
-    workbook = openpyxl.Workbook()
-    for row in rows:
-        workbook.active.append(row)
-    buffer = io.BytesIO()
-    workbook.save(buffer)
-    return buffer.getvalue()
+    return make_xlsx(rows, sheet="Sheet")
 
 
-def parse(rows, reader="calamine"):
-    return SicroAnalyticParser().parse(xlsx(rows), ParseContext("SC", "AN", "DF", "ON", date(2023, 7, 1), reader=reader))
+def parse(rows):
+    return SicroAnalyticParser().parse(xlsx(rows), ParseContext("SC", "AN", "DF", "ON", date(2023, 7, 1)))
 
 
 def inputs(result, index=0):
     return [(i.kind, i.code, i.quantity, i.unit, i.use, i.proprietary_code) for i in result.compositions[index].inputs]
 
 
-@pytest.mark.parametrize("reader", ["calamine", "openpyxl"])
-def test_block_with_every_kind_of_input(reader):
+def test_block_with_every_kind_of_input():
     rows = head("0307731", production=2, unit="dm³") + [
         ["A - EQUIPAMENTOS", N, "Quantidade", "Utilização"],
         ["E9571", "Betoneira", 1, 0.5, 0.5, 1.2, 0.4, N, 1.0],
@@ -70,7 +63,7 @@ def test_block_with_every_kind_of_input(reader):
         ["M0798", "Apoio de neoprene - Caminhão", 0.0032, "tkm", "5914449", "5914464", "5914479"],
         ["M0798", "Apoio de neoprene - Trem", 0.5, "tkm", N, N, N, "5915000"],
     ]
-    result = parse(rows, reader)
+    result = parse(rows)
 
     assert result.ok, result.issues
     (composition,) = result.compositions

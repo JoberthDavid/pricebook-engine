@@ -47,7 +47,7 @@ class UploadPlan:
         return not self.errors and bool(self.to_create)
 
 
-def plan_upload(files, *, methodology: str, uf: str, data_base: date, reader: str = "calamine") -> UploadPlan:
+def plan_upload(files, *, methodology: str, uf: str, data_base: date) -> UploadPlan:
     plan = UploadPlan()
     for uploaded in files:
         name = uploaded.name
@@ -58,7 +58,7 @@ def plan_upload(files, *, methodology: str, uf: str, data_base: date, reader: st
         content = uploaded.read()
         uploaded.seek(0)
         try:
-            identification = registry.identify(content, reader)
+            identification = registry.identify(content)
         except ReadError as error:
             plan.errors.append((name, f"não foi possível ler a planilha: {error}"))
             continue

@@ -102,20 +102,20 @@ def test_identify_uses_the_first_identifier_that_recognizes():
 
     seen = []
 
-    def not_mine(content, reader):
-        seen.append(("not_mine", reader))
+    def not_mine(content):
+        seen.append(("not_mine", content))
         return None
 
-    def mine(content, reader):
-        seen.append(("mine", reader))
+    def mine(content):
+        seen.append(("mine", content))
         return Identification("SC", type_file="SI")
 
     registry.register_identifier(not_mine)
     registry.register_identifier(mine)
     registry.register_identifier(mine)  # repetido: ignorado
 
-    assert registry.identify(b"...", "openpyxl") == Identification("SC", type_file="SI")
-    assert seen == [("not_mine", "openpyxl"), ("mine", "openpyxl")]
+    assert registry.identify(b"...") == Identification("SC", type_file="SI")
+    assert seen == [("not_mine", b"..."), ("mine", b"...")]
 
 
 def test_identify_without_identifiers():
