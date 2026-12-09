@@ -2,6 +2,7 @@ from typing import Any
 from django.contrib import admin
 from django.db.models import Exists, OuterRef, Q
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from core.models import Unit, Composition, EquipmentItem, WorkmanItem, MaterialItem, AuxiliaryActivityItem, TransportItem, GenericItem, GenericDescription, MonetaryValue, IngestionRun, IngestionIssue
 
@@ -188,9 +189,18 @@ class IngestionIssueAdmin(ReadOnlyAdmin):
 
 
 class IngestionRunAdmin(ReadOnlyAdmin):
+    """Fila e histórico: um registro por pedido de processamento de um arquivo."""
 
-    list_display = ['source_file', 'started_at', 'outcome', 'compositions', 'skipped_compositions', 'errors', 'warnings', 'problemas']
+    list_display = ['source_file', 'queued_at', 'started_at', 'finished_at', 'outcome', 'compositions', 'skipped_compositions', 'errors', 'warnings', 'problemas']
     list_filter = ['outcome', 'source_file__data_base', 'source_file__uf', 'source_file__type_file']
+    actions = ['cancel_queued']
+
+    @admin.action(description='Cancelar (só os que ainda estão na fila)')
+    def cancel_queued(self, request, queryset):
+        cancelled = queryset.filter(outcome=IngestionRun.NA_FILA).update(
+            outcome=IngestionRun.CANCELADO, finished_at=timezone.now(), summary='cancelado antes de começar'
+        )
+        self.message_user(request, f'{cancelled} processamento(s) cancelado(s).')
     search_fields = ['summary']
     list_select_related = ['source_file']
 

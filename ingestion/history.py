@@ -36,8 +36,19 @@ _ITEM_KIND = {
 MAX_ISSUES = 20_000
 
 
-def start(source_file: SourceFile) -> IngestionRun:
-    return IngestionRun.objects.create(source_file=source_file)
+def start(source_file: SourceFile, run: IngestionRun | None = None) -> IngestionRun:
+    """
+    Marca o início do processamento. Com `run` (um item da fila, já
+    "em andamento" pelo worker), usa esse registro; sem ele, cria um.
+    """
+    if run is None:
+        return IngestionRun.objects.create(
+            source_file=source_file, outcome=IngestionRun.EM_ANDAMENTO, started_at=timezone.now()
+        )
+    if run.started_at is None:
+        run.started_at = timezone.now()
+        run.save(update_fields=["started_at"])
+    return run
 
 
 def finish(

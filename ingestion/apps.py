@@ -3,7 +3,7 @@ from django.apps import AppConfig
 
 class IngestionConfig(AppConfig):
     """
-    Entrada das planilhas: tarefa do Celery, admin do SourceFile e,
+    Entrada das planilhas: fila de processamento e worker, admin do SourceFile e,
     a partir da fase 5, a gravação dos registros dos parsers no banco.
     Os models ficam no core.
     """

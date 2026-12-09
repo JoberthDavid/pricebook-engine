@@ -3,7 +3,7 @@ Processamento: parser + gravação (fases 5 e 6).
 
 O resultado em arquivos reais é garantido pelo teste de referência. Aqui
 ficam os comportamentos que a referência não exercita: recusa de arquivo
-com erro, tudo ou nada, repetição, linhas duplicadas e a tarefa do Celery.
+com erro, tudo ou nada, repetição, linhas duplicadas e o processamento pela fila.
 """
 
 from __future__ import annotations
@@ -15,8 +15,7 @@ from unittest import mock
 import pytest
 
 from core.models import GenericDescription, GenericItem, MonetaryValue, SourceFile, Unit
-from ingestion import pipeline, tasks
-from ingestion.reference.runner import _FakeS3
+from ingestion import jobs, pipeline
 from parsers.testing import xlsx as make_xlsx
 
 pytest.importorskip("python_calamine")
@@ -47,9 +46,12 @@ SI_ROWS = [
 
 
 def run_task(sf: SourceFile, content: bytes) -> bool:
-    fake = _FakeS3({str(sf.source_file): content})
-    with mock.patch.object(tasks.boto3, "client", return_value=fake):
-        return tasks.process_file_in_background(sf.pk)
+    """Coloca o arquivo na fila e o processa como o worker, com o conteúdo dado."""
+    jobs.enqueue_file(sf)
+    run = jobs.claim_next()
+    assert run is not None and run.source_file == sf
+    with mock.patch.object(jobs, "read_content", return_value=content):
+        return jobs.run_job(run)
 
 
 # ----------------------------------------------------------------------
@@ -152,7 +154,7 @@ def test_failure_in_the_middle_rolls_back_everything():
 
 
 # ----------------------------------------------------------------------
-# Tarefa do Celery e chave por tipo de arquivo
+# Worker e chave por tipo de arquivo
 # ----------------------------------------------------------------------
 
 

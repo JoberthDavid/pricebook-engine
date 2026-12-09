@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.db import models
 from django.core.validators import FileExtensionValidator
 from django.urls import reverse
+from django.utils import timezone
 
 from core.usefuls.choices import *
 
@@ -685,27 +686,35 @@ class TransportItem(models.Model):
         return str(self.composition.generic_item.code) + ' - ' + str(self.generic_item) + ' - ' + str(self.generic_description)
 
 # ----------------------------------------------------------------------
-# Histórico de processamento (relatório de ingestão)
+# Fila e histórico de processamento
 #
-# Tabelas novas; as do scraper não mudam. Cada processamento de um
-# arquivo gera um IngestionRun, gravado também quando o arquivo é
-# recusado, e cada problema encontrado gera um IngestionIssue.
+# Tabelas novas; as do scraper não mudam. Cada pedido de processamento de
+# um arquivo é um IngestionRun: ele nasce "na fila", o worker
+# (ingestion.jobs, comando ingestion_worker) o passa para "em andamento"
+# e depois para o resultado. O registro fica como histórico, inclusive
+# quando o arquivo é recusado. Cada problema encontrado gera um
+# IngestionIssue.
 # ----------------------------------------------------------------------
 
 class IngestionRun(models.Model):
 
+    NA_FILA = 'NF'
+    EM_ANDAMENTO = 'AN'
     GRAVADO = 'OK'
     PARCIAL = 'PA'
     RECUSADO = 'RE'
     FALHA = 'FA'
-    EM_ANDAMENTO = 'AN'
+    CANCELADO = 'CA'
     OUTCOMES = [
+        (NA_FILA, 'Na fila'),
+        (EM_ANDAMENTO, 'Em andamento'),
         (GRAVADO, 'Gravado'),
         (PARCIAL, 'Gravado com composições ignoradas'),
         (RECUSADO, 'Recusado'),
         (FALHA, 'Falha inesperada'),
-        (EM_ANDAMENTO, 'Em andamento'),
+        (CANCELADO, 'Cancelado'),
     ]
+    ACTIVE = (NA_FILA, EM_ANDAMENTO)
 
     source_file = models.ForeignKey(
         SourceFile,
@@ -713,9 +722,14 @@ class IngestionRun(models.Model):
         on_delete=models.CASCADE,
         related_name='ingestion_runs',
         )
+    queued_at = models.DateTimeField(
+        verbose_name='Entrada na fila',
+        default=timezone.now,
+        )
     started_at = models.DateTimeField(
         verbose_name='Início',
-        auto_now_add=True,
+        null=True,
+        blank=True,
         )
     finished_at = models.DateTimeField(
         verbose_name='Fim',
@@ -727,6 +741,7 @@ class IngestionRun(models.Model):
         max_length=2,
         choices=OUTCOMES,
         default=EM_ANDAMENTO,
+        db_index=True,
         )
     summary = models.TextField(
         verbose_name='Resumo',
@@ -747,7 +762,7 @@ class IngestionRun(models.Model):
         ordering = ['-pk']
 
     def __str__(self):
-        return f'{self.source_file} - {self.started_at:%d/%m/%Y %H:%M} - {self.get_outcome_display()}'
+        return f'{self.source_file} - {self.queued_at:%d/%m/%Y %H:%M} - {self.get_outcome_display()}'
 
 
 class IngestionIssue(models.Model):

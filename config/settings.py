@@ -135,6 +135,19 @@ DATABASES = {
     'default': config('DATABASE_URL', default=default_dburl, cast=dburl),
 }
 
+# SQLite (desenvolvimento): o worker da fila e o servidor escrevem no
+# mesmo arquivo ao mesmo tempo. WAL deixa as leituras seguirem durante a
+# gravação de um arquivo, e o timeout faz uma escrita esperar a outra
+# terminar em vez de falhar com "database is locked".
+if DATABASES['default']['ENGINE'] == 'django.db.backends.sqlite3':
+    DATABASES['default'].setdefault('OPTIONS', {}).update(
+        {
+            'init_command': 'PRAGMA journal_mode=WAL;',
+            'transaction_mode': 'IMMEDIATE',
+            'timeout': 60,
+        }
+    )
+
 
 # Password validation
 # https://docs.djangoproject.com/en/4.2/ref/settings/#auth-password-validators
@@ -204,14 +217,9 @@ STORAGES = {
 }
 
 
-# Configuração do Celery
-CELERY_BROKER_URL = config("REDIS_URL")
-BROKER_URL = CELERY_BROKER_URL
-CELERY_TASK_SERIALIZER = "json"
-CELERY_ACCEPT_CONTENT = ["json"]
-CELERY_RESULT_SERIALIZER = "json"
-CELERY_TIMEZONE = TIME_ZONE
-CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+# Processamento dos arquivos: fila no próprio banco (ingestion.jobs),
+# executada pelo comando `python manage.py ingestion_worker`. Não há
+# Celery nem Redis.
 
 
 # Configuração do CORS de front-end

@@ -140,12 +140,14 @@ def _ingest_analytic(result: ParseResult, source_file: SourceFile) -> IngestRepo
     )
 
 
-def process(content: bytes, source_file: SourceFile) -> IngestReport:
+def process(content: bytes, source_file: SourceFile, run: IngestionRun | None = None) -> IngestReport:
     """
     Lê, confere e grava. Registra no log e no histórico do banco
-    (ingestion.history) o relatório ou os erros.
+    (ingestion.history) o relatório ou os erros. `run` é o item da fila
+    que está sendo processado (ingestion.jobs); sem ele, um registro novo
+    é criado.
     """
-    run = history.start(source_file)
+    run = history.start(source_file, run)
     try:
         report = ingest(parse(content, source_file), source_file)
     except IngestionRefused as refused:
@@ -184,8 +186,8 @@ def process(content: bytes, source_file: SourceFile) -> IngestReport:
     return report
 
 
-def refuse_without_parsing(source_file: SourceFile, message: str) -> None:
+def refuse_without_parsing(source_file: SourceFile, message: str, run: IngestionRun | None = None) -> None:
     """Recusa registrada no histórico sem ler o arquivo (ex.: faltam os sintéticos)."""
-    run = history.start(source_file)
+    run = history.start(source_file, run)
     issue = ParseIssue.error(message)
     history.finish(run, IngestionRun.RECUSADO, summary=f"{source_file}: {message}", issues=(issue,), refused=True)

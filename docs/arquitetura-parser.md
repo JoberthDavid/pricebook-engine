@@ -677,3 +677,37 @@ pulada, e as outras são gravadas. O arquivo não é recusado por causa dela.
 
 Em DF 01/2017 isso dá 6.022 composições gravadas e 38 ignoradas (15 na
 leitura e 23 na ingestão).
+
+## 15. Fila de processamento no banco (sem Celery e Redis)
+
+Decisão do projeto: o processamento em segundo plano deixa de usar Celery
+e Redis. A fila passa a ser a tabela `IngestionRun`, a mesma do histórico
+(seção 14). Migration `0004_ingestion_queue`: só as tabelas do histórico
+mudam.
+
+| Antes | Agora |
+|---|---|
+| `process_data_base.delay(...)` manda uma mensagem ao Redis | `jobs.enqueue_data_base(...)` cria linhas "Na fila" no banco |
+| worker do Celery (`celery -A config worker`) | `python manage.py ingestion_worker` |
+| trava por data-base no Redis (`ingestion/locks.py`) | `claim_next` não escolhe item de uma data-base com outro em andamento |
+| parar no primeiro arquivo com falha | o analítico é recusado se faltar sintético processado, e a recusa fica registrada |
+| trava expira em 1 h | item "Em andamento" há mais de 2 h vira falha (`release_stale`) |
+| arquivo lido do S3 com `boto3` | arquivo lido pelo storage do Django (`FileField.open`) |
+
+Garantias:
+
+- **Atomicidade do envio:** arquivos e pedidos de processamento são
+  gravados na mesma transação. Antes, o pedido ia para o Redis num
+  `on_commit`, e uma falha nesse momento deixava arquivos sem pedido.
+- **Um item, um worker:** o item é escolhido com `SELECT ... FOR UPDATE
+  SKIP LOCKED` (PostgreSQL), dentro da transação que o marca "Em
+  andamento". Dois workers nunca pegam o mesmo item. No SQLite, que
+  serializa as escritas, o efeito é o mesmo.
+- **Ordem:** a data-base que entrou primeiro na fila é atendida
+  primeiro; dentro dela vale a ordem de `ingestion.ordering`.
+- **Pedido repetido:** um arquivo que já está na fila ou em andamento
+  não entra de novo.
+
+Custo: o worker consulta o banco a cada 5 segundos quando a fila está
+vazia. É uma consulta simples por índice, irrelevante para o volume deste
+sistema (algumas dezenas de arquivos por mês).

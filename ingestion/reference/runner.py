@@ -1,32 +1,19 @@
 """
 Processa um caso de referência pelo caminho de produção.
 
-Cada planilha passa por `ingestion.tasks.process_file_in_background`, a
-mesma função que o Celery executa. Só o S3 é substituído: o cliente
-boto3 devolve os bytes do arquivo local. Assim, quando a fase 5 trocar a
-chamada dentro de `tasks.py`, estes testes passam a cobrir o caminho
-novo sem nenhuma mudança aqui.
+Cada planilha entra na fila do banco e é processada pelas mesmas funções
+do worker (`ingestion.jobs.claim_next` e `run_job`). Só a leitura do
+storage é substituída: `jobs.read_content` devolve os bytes do arquivo
+local, em vez de buscar no S3.
 """
 
 from __future__ import annotations
 
-import io
 from unittest import mock
 
 from core.models import SourceFile
-from ingestion import tasks
+from ingestion import jobs
 from ingestion.reference.cases import ReferenceCase
-
-
-class _FakeS3:
-    def __init__(self, contents: dict[str, bytes]):
-        self._contents = contents
-
-    def get_object(self, Bucket: str, Key: str) -> dict:  # noqa: N803 (assinatura do boto3)
-        return {
-            "Body": io.BytesIO(self._contents[Key]),
-            "ResponseMetadata": {"HTTPStatusCode": 200},
-        }
 
 
 def run_case(case: ReferenceCase) -> None:
@@ -35,9 +22,11 @@ def run_case(case: ReferenceCase) -> None:
     acontece quando são enviadas pelo admin. Precisa de um banco vazio.
     """
     contents: dict[str, bytes] = {}
-    fake_s3 = _FakeS3(contents)
 
-    with mock.patch.object(tasks.boto3, "client", return_value=fake_s3):
+    def read_local(source_file: SourceFile) -> bytes:
+        return contents[str(source_file.source_file)]
+
+    with mock.patch.object(jobs, "read_content", side_effect=read_local):
         for reference_file in case.files:
             path = case.locate(reference_file)
             if path is None:
@@ -53,5 +42,9 @@ def run_case(case: ReferenceCase) -> None:
             )
             contents[str(source_file.source_file)] = path.read_bytes()
 
-            if not tasks.process_file_in_background(source_file.pk):
+            queued = jobs.enqueue_file(source_file)
+            run = jobs.claim_next()
+            if queued is None or run is None or run.pk != queued.pk:
+                raise RuntimeError(f"{case.name}: {reference_file.file} não foi o próximo da fila")
+            if not jobs.run_job(run):
                 raise RuntimeError(f"{case.name}: falha ao processar {reference_file.file}")

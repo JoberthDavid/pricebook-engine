@@ -2,6 +2,10 @@
 Admin do SourceFile: upload das planilhas, envio de uma data-base inteira
 ("Enviar data-base") e as ações "Processar data-base" e "Processar arquivo".
 
+Nenhuma delas processa na hora: elas colocam os arquivos na fila do banco
+(ingestion.jobs), e o worker (`python manage.py ingestion_worker`) faz o
+processamento. O andamento aparece em "Processamentos".
+
 Movido de core/admin.py. O model continua no core, então no admin ele
 aparece na mesma seção de antes. O título do site é definido em
 core/admin.py.
@@ -18,9 +22,10 @@ from django.utils.html import format_html
 from django.utils.translation import ngettext
 
 from core.models import IngestionRun, SourceFile
-from ingestion import upload
+from ingestion import jobs, upload
 from ingestion.forms import DataBaseUploadForm
-from ingestion.tasks import process_data_base, process_file_in_background
+
+WORKER_HINT = "O processamento é feito pelo worker (python manage.py ingestion_worker); acompanhe em Processamentos."
 
 
 class IngestionRunInline(admin.TabularInline):
@@ -30,7 +35,7 @@ class IngestionRunInline(admin.TabularInline):
     extra = 0
     can_delete = False
     show_change_link = True
-    fields = ['started_at', 'finished_at', 'outcome', 'summary', 'problemas']
+    fields = ['queued_at', 'started_at', 'finished_at', 'outcome', 'summary', 'problemas']
     readonly_fields = fields
     verbose_name_plural = 'Histórico de processamento'
 
@@ -84,18 +89,19 @@ class SourceFileAdmin(admin.ModelAdmin):
                 data_base=data["data_base"],
             )
             if plan.ok:
+                # Arquivos e pedidos de processamento na mesma transação:
+                # ou tudo é gravado, ou nada.
                 with transaction.atomic():
                     created = upload.create_source_files(plan, uf=data["uf"])
-                    methodology, data_base = data["methodology"], data["data_base"].isoformat()
-                    transaction.on_commit(lambda: process_data_base.delay(methodology, data_base))
+                    jobs.enqueue_data_base(data["methodology"], data["data_base"])
                 text = ngettext(
-                    "%(count)d arquivo enviado para %(base)s; a data-base está em processamento.",
-                    "%(count)d arquivos enviados para %(base)s; a data-base está em processamento.",
+                    "%(count)d arquivo enviado para %(base)s e colocado na fila de processamento.",
+                    "%(count)d arquivos enviados para %(base)s e colocados na fila de processamento.",
                     len(created),
                 ) % {"count": len(created), "base": f"{data['methodology']} {data['uf']} {data['data_base']:%m/%Y}"}
                 if plan.ignored:
                     text += " Ignorados: " + "; ".join(f"{name} ({reason})" for name, reason in plan.ignored) + "."
-                self.message_user(request, text, messages.SUCCESS)
+                self.message_user(request, f"{text} {WORKER_HINT}", messages.SUCCESS)
                 return redirect(reverse("admin:core_sourcefile_changelist"))
 
         context = {
@@ -115,85 +121,41 @@ class SourceFileAdmin(admin.ModelAdmin):
         url = reverse('admin:core_ingestionrun_change', args=[run.pk])
         return format_html('<a href="{}">{}: {}</a>', url, run.get_outcome_display(), run.summary[:120])
 
-    def select_object(self, queryset: QuerySet) -> SourceFile:
-        return queryset.filter(status=False).first()
-            
-    def success_message_about_file_processing( self, request: HttpRequest, queryset: QuerySet) -> None:
-        self.message_user( 
-            request, 
-            ngettext(
-                "O arquivo selecionado está em processamento.",
-                "Apenas um arquivo está em processamento de todos os selecionados.",
-                len(queryset),
-                ),
-                messages.INFO )
-
-    def warning_message_about_file_processing( self, request: HttpRequest, queryset: QuerySet) -> None:
-        self.message_user( 
-            request, 
-            ngettext(
-                "O arquivo selecionado não foi processado.",
-                "Os arquivos selecionados não foram processados.", 
-                len(queryset),
-                ),
-                messages.WARNING )
-
-    @admin.action(description='Processar arquivo')
+    @admin.action(description='Processar arquivo (colocar na fila)')
     def process_file(self, request: HttpRequest, queryset: QuerySet) -> None:
-        selected_object = self.select_object(queryset)
-
-        if selected_object is None:
-            self.message_user(
-                request,
-                "Nenhum arquivo pendente foi encontrado para processamento.",
-                messages.WARNING,
-            )
+        pending = list(queryset.filter(status=False))
+        if not pending:
+            self.message_user(request, "Nenhum arquivo pendente entre os selecionados.", messages.WARNING)
             return
-
-        try:
-            process_file_in_background.delay(selected_object.id)
-
-            self.success_message_about_file_processing(
-                request,
-                queryset,
-            )
-
-        except Exception as error:
-            self.message_user(
-                request,
-                f"Erro ao enviar o arquivo para processamento: {error}",
-                messages.ERROR,
-            )
+        queued = [source_file for source_file in pending if jobs.enqueue_file(source_file) is not None]
+        already = len(pending) - len(queued)
+        text = ngettext(
+            "%(count)d arquivo colocado na fila.", "%(count)d arquivos colocados na fila.", len(queued)
+        ) % {"count": len(queued)}
+        if already:
+            text += f" {already} já estava(m) na fila ou em andamento."
+        self.message_user(request, f"{text} {WORKER_HINT}", messages.INFO)
 
     @admin.action(description='Processar data-base (sintéticos antes do analítico)')
     def process_data_bases(self, request: HttpRequest, queryset: QuerySet) -> None:
         """
         Para cada data-base (metodologia e data) dos arquivos selecionados,
-        enfileira o processamento de todos os arquivos pendentes dela, na
-        ordem de ingestion.ordering.
+        coloca na fila todos os arquivos pendentes dela. O worker respeita
+        a ordem de ingestion.ordering.
         """
         data_bases = sorted(set(queryset.values_list('methodology', 'data_base')))
         if not data_bases:
             self.message_user(request, "Nenhum arquivo selecionado.", messages.WARNING)
             return
-        try:
-            for methodology, data_base in data_bases:
-                process_data_base.delay(methodology, data_base.isoformat())
-        except Exception as error:
-            self.message_user(
-                request,
-                f"Erro ao enviar a data-base para processamento: {error}",
-                messages.ERROR,
-            )
-            return
+        queued = sum(len(jobs.enqueue_data_base(methodology, data_base)) for methodology, data_base in data_bases)
         names = ", ".join(f"{methodology} {data_base:%m/%Y}" for methodology, data_base in data_bases)
         self.message_user(
             request,
             ngettext(
-                "Data-base em processamento: %(names)s.",
-                "Data-bases em processamento: %(names)s.",
+                "Data-base %(names)s: %(count)d arquivo(s) colocado(s) na fila.",
+                "Data-bases %(names)s: %(count)d arquivo(s) colocado(s) na fila.",
                 len(data_bases),
-            ) % {"names": names},
+            ) % {"names": names, "count": queued} + f" {WORKER_HINT}",
             messages.INFO,
         )
 

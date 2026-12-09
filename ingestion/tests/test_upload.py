@@ -14,7 +14,8 @@ from django.urls import reverse
 from django.utils.datastructures import MultiValueDict
 
 from core.models import SourceFile
-from ingestion import tasks, upload
+from core.models import IngestionRun
+from ingestion import upload
 from ingestion.forms import UF_CHOICES, DataBaseUploadForm
 from ingestion.reference.cases import discover_cases
 from parsers.testing import xlsx as make_xlsx
@@ -166,7 +167,7 @@ def test_admin_upload_creates_files_and_enqueues_the_data_base(
     settings.STORAGES = TEST_STORAGES
     files = real_files({"SI.xlsx", "MA.xlsx", "MO-ON.xlsx"}) + [social_charges()]
 
-    with mock.patch.object(tasks.process_data_base, "delay") as delay, django_capture_on_commit_callbacks(execute=True):
+    with django_capture_on_commit_callbacks(execute=True):
         response = admin_client.post(
             reverse("admin:core_sourcefile_upload_data_base"),
             {"methodology": "SC", "uf": "DF", "data_base": "07/2023", "files": files},
@@ -181,9 +182,11 @@ def test_admin_upload_creates_files_and_enqueues_the_data_base(
         ("SI", "ON", "DF", DATA_BASE, False),
     ]
     assert all(f.source_file.name.endswith(".xlsx") for f in created)
-    delay.assert_called_once_with("SC", "2023-07-01")
+    # Os três arquivos entram na fila, na ordem de processamento.
+    queue = IngestionRun.objects.order_by("pk")
+    assert [(run.source_file.type_file, run.outcome) for run in queue] == [("SI", "NF"), ("MA", "NF"), ("MO", "NF")]
     text = response.content.decode()
-    assert "3 arquivos enviados para SC DF 07/2023" in text
+    assert "3 arquivos enviados para SC DF 07/2023 e colocados na fila de processamento" in text
     assert "Ignorados: DF_07-2023_Encargos_Sociais.xlsx" in text
 
 
@@ -192,13 +195,11 @@ def test_admin_upload_with_problem_writes_nothing(admin_client, settings):
     settings.STORAGES = TEST_STORAGES
     files = real_files({"SI.xlsx"}) + [SimpleUploadedFile("quebrado.xlsx", b"nao e zip")]
 
-    with mock.patch.object(tasks.process_data_base, "delay") as delay:
-        response = admin_client.post(
-            reverse("admin:core_sourcefile_upload_data_base"),
-            {"methodology": "SC", "uf": "DF", "data_base": "07/2023", "files": files},
-        )
+    response = admin_client.post(
+        reverse("admin:core_sourcefile_upload_data_base"),
+        {"methodology": "SC", "uf": "DF", "data_base": "07/2023", "files": files},
+    )
 
     assert response.status_code == 200
     assert "Nenhum arquivo foi gravado" in response.content.decode()
-    assert SourceFile.objects.count() == 0
-    delay.assert_not_called()
+    assert SourceFile.objects.count() == IngestionRun.objects.count() == 0

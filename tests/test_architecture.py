@@ -201,11 +201,11 @@ def test_domain_dependency_rule(package):
     [
         ("core", "structures.choices", True),
         ("core", "api.viewsets", False),
-        ("core", "ingestion.tasks", False),
+        ("core", "ingestion.jobs", False),
         ("core", "parsers.registry", False),
         ("core", "parsers_sicro.analytic", False),
         ("api", "core.models", True),
-        ("api", "ingestion.tasks", False),
+        ("api", "ingestion.jobs", False),
         ("api", "parsers.readers", False),
         ("ingestion", "core.models", True),
         ("ingestion", "parsers.registry", True),

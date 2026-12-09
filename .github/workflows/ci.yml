@@ -48,13 +48,12 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Valores fictícios: as configurações exigem estas variáveis, mas os
-      # testes unitários não acessam S3 nem Redis.
+      # testes unitários não acessam o S3.
       SECRET_KEY: ci-only-secret-key
       AWS_ACCESS_KEY_ID: ci-dummy
       AWS_SECRET_ACCESS_KEY: ci-dummy
       AWS_STORAGE_BUCKET_NAME: ci-dummy
       AWS_S3_REGION_NAME: us-east-1
-      REDIS_URL: redis://localhost:6379/0
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -78,7 +77,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SECRET_KEY: ci-only-secret-key
-      REDIS_URL: redis://localhost:6379/0
       AWS_STORAGE_BUCKET_NAME: ${{ vars.AWS_STORAGE_BUCKET_NAME }}
       AWS_S3_REGION_NAME: ${{ vars.AWS_S3_REGION_NAME }}
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}

@@ -2,7 +2,7 @@
 
 > **Versão em refatoração do [scraper](https://github.com/JoberthDavid/scraper).** Este repositório parte do mesmo código e histórico e serve para substituir o pandas na ingestão de planilhas por três apps novos (`structures`, `parsers` e `parsers_sicro`), conforme a proposta em [`docs/arquitetura-parser.md`](docs/arquitetura-parser.md). Enquanto a migração não terminar, o serviço em produção continua sendo o `scraper`. O comportamento deste repositório deve ser idêntico ao dele, e quem garante isso são os testes de referência (fase 0 do plano).
 
-API Django REST que importa as planilhas do SICRO (arquivos analíticos e sintéticos) e expõe composições, insumos e valores monetários para os demais serviços. O processamento roda em tarefas Celery (Redis) e os arquivos ficam no S3.
+API Django REST que importa as planilhas do SICRO (arquivos analíticos e sintéticos) e expõe composições, insumos e valores monetários para os demais serviços. O processamento roda num worker com fila no próprio banco de dados (sem Celery nem Redis) e os arquivos ficam no S3.
 
 ## Estrutura
 
@@ -12,27 +12,40 @@ Cada app cuida de um domínio:
 |---|---|
 | `core` | Models e migrations. Até a fase 7, também o caminho antigo de processamento (`core/usefuls`) |
 | `api` | API REST de consulta: viewsets, serializers, filtros e rotas |
-| `ingestion` | Entrada das planilhas: tarefa do Celery, admin do `SourceFile` e testes de referência |
+| `ingestion` | Entrada das planilhas: fila de processamento e worker, gravação, histórico, admin do `SourceFile` e testes de referência |
 | `structures` | Estruturas de dados do parser, em Python puro |
 | `parsers` | Núcleo dos parsers: contrato, registro e leitores de planilha |
 | `parsers_sicro` | Parsers e identificação das planilhas do SICRO: os quatro sintéticos e o analítico |
-| `config` | Projeto Django: settings, URLs raiz, Celery, WSGI/ASGI e middleware |
+| `config` | Projeto Django: settings, URLs raiz, WSGI/ASGI e middleware |
 
 As dependências entre os apps são verificadas por `tests/test_architecture.py`.
 
 ## Envio das planilhas
 
-No admin, a lista de arquivos de origem tem o botão **Enviar data-base**. Nele, informe metodologia, UF e mês e selecione todos os relatórios da data-base de uma vez. O tipo de cada arquivo e o sistema (com ou sem desoneração) são lidos do conteúdo; Encargos Sociais e Origem de Preços podem ir junto e são ignorados. Se algum arquivo tiver problema (UF ou mês diferentes, repetido, não reconhecido), nada é gravado. Depois do envio, a data-base é processada em ordem: sintéticos primeiro, analítico por último.
+No admin, a lista de arquivos de origem tem o botão **Enviar data-base**. Nele, informe metodologia, UF e mês e selecione todos os relatórios da data-base de uma vez. O tipo de cada arquivo e o sistema (com ou sem desoneração) são lidos do conteúdo; Encargos Sociais e Origem de Preços podem ir junto e são ignorados. Se algum arquivo tiver problema (UF ou mês diferentes, repetido, não reconhecido), nada é gravado. Depois do envio, os arquivos entram na fila de processamento, e o worker processa a data-base em ordem: sintéticos primeiro, analítico por último.
 
-A ação **Processar data-base** faz o mesmo para arquivos já enviados. A ação **Processar arquivo** processa um arquivo só; um analítico é recusado enquanto os quatro sintéticos da data-base não estiverem processados.
+A ação **Processar data-base** coloca na fila os arquivos pendentes de uma data-base já enviada. A ação **Processar arquivo** coloca na fila só os arquivos selecionados; um analítico é recusado enquanto os quatro sintéticos da data-base não estiverem processados.
+
+## Fila de processamento
+
+Não há Celery nem Redis. A fila é a tabela **Processamentos** (`IngestionRun`): cada pedido de processamento é uma linha "Na fila", que o worker passa para "Em andamento" e depois para o resultado (gravado, gravado com composições ignoradas, recusado ou falha). A mesma linha fica como histórico, com os problemas encontrados em **Problemas de processamento**.
+
+O worker é um comando do Django:
+
+```bash
+python manage.py ingestion_worker          # fica rodando e consulta a fila a cada 5 s
+python manage.py ingestion_worker --once   # processa o que estiver na fila e sai
+```
+
+Ele processa um arquivo de cada vez e nunca dois da mesma data-base ao mesmo tempo. Ctrl+C (ou o SIGTERM de um deploy) termina o arquivo atual antes de sair. Um item que fique "Em andamento" por mais de duas horas (worker morto no meio) é marcado como falha e libera a data-base. Um item ainda "Na fila" pode ser cancelado pela ação **Cancelar** em Processamentos. Detalhes: `ingestion/jobs.py` e a seção 15 de [`docs/arquitetura-parser.md`](docs/arquitetura-parser.md).
 
 ## Configuração
 
-Crie um `.env` a partir do `.env.example`. As variáveis obrigatórias são `SECRET_KEY`, as quatro `AWS_*` e `REDIS_URL`.
+Crie um `.env` a partir do `.env.example`. As variáveis obrigatórias são `SECRET_KEY` e as quatro `AWS_*`. Sem `DATABASE_URL`, o banco é o `db.sqlite3` na raiz do projeto.
 
 ## Execução
 
-Para desenvolver, um comando sobe o worker do Celery e o servidor do Django juntos (Ctrl+C encerra os dois). Ele ativa o `.venv` e confere se o Redis do `REDIS_URL` está rodando:
+Para desenvolver, um comando aplica as migrations e sobe o worker da fila e o servidor do Django juntos (Ctrl+C encerra os dois). Ele ativa o `.venv` sozinho:
 
 ```bash
 ./scripts/dev.sh
@@ -42,7 +55,7 @@ Ou, em dois terminais:
 
 ```bash
 python manage.py runserver
-celery -A config worker --loglevel=info
+python manage.py ingestion_worker
 ```
 
 O worker não recarrega o código sozinho: depois de mudar parsers ou a ingestão, encerre e rode de novo.
@@ -64,7 +77,7 @@ O CI falha se algum modelo tiver mudança sem migration.
 ```bash
 pip install -r requirements-dev.txt
 ruff check .
-pytest                 # testes unitários; não acessam S3 nem Redis
+pytest                 # testes unitários; não acessam o S3
 pytest -m integration  # só os testes que usam o bucket S3 real
 ```
 
