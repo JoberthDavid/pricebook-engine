@@ -80,11 +80,20 @@ class SourceFile(models.Model):
     class Meta:
         verbose_name="Arquivo de origem"
         verbose_name_plural="Arquivos de origem"
+        # O analítico é a estrutura das composições, igual em todas as UFs
+        # e nos dois sistemas: um por mês. Os sintéticos são preços: um
+        # por mês, UF, sistema e tipo.
         constraints = [
             models.UniqueConstraint(
-               fields=['methodology', 'data_base', 'type_system','type_file'],
-               name="unique_file"
-            )
+               fields=['methodology', 'data_base'],
+               condition=models.Q(type_file=ANALITICO),
+               name="unique_analytic_per_data_base"
+            ),
+            models.UniqueConstraint(
+               fields=['methodology', 'data_base', 'uf', 'type_system', 'type_file'],
+               condition=~models.Q(type_file=ANALITICO),
+               name="unique_synthetic_per_uf"
+            ),
         ]
 
     def __str__(self):
@@ -870,12 +879,13 @@ class IngestionIssue(models.Model):
 # ----------------------------------------------------------------------
 # Validação das composições pelo composition-engine (outro repositório)
 #
-# A mesma Composition é reaproveitada entre data-bases quando a estrutura
-# é igual, mas o custo depende dos preços do mês. Por isso a validação é
-# por composição e por analítico (data-base e UF), e não um campo na
-# Composition. Sem linha aqui, a composição ainda não foi validada
-# naquele analítico. Quem grava é o composition-engine, pela API
-# (POST /validacoes-composicoes/, com token).
+# A estrutura da composição (o analítico) é a mesma em todas as UFs, e a
+# mesma Composition é reaproveitada entre meses quando não muda. O custo
+# depende dos preços do mês, da UF e do sistema, que estão no sintético
+# de composições (SI). Por isso a validação é por composição e por SI, e
+# não um campo na Composition. Sem linha aqui, a composição ainda não foi
+# validada para aquele mês, UF e sistema. Quem grava é o
+# composition-engine, pela API (POST /validacoes-composicoes/, com token).
 # ----------------------------------------------------------------------
 
 class CompositionValidation(models.Model):
@@ -897,9 +907,10 @@ class CompositionValidation(models.Model):
         )
     source_file = models.ForeignKey(
         SourceFile,
-        verbose_name='Analítico',
+        verbose_name='Sintético de composições (preços da UF)',
         on_delete=models.CASCADE,
         related_name='composition_validations',
+        limit_choices_to={'type_file': SINTETICO},
         )
     status = models.CharField(
         verbose_name='Situação',

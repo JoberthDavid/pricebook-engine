@@ -10,7 +10,8 @@ Validações das composições, gravadas pelo composition-engine.
 Corpo do POST:
 
     {
-      "source_file": 12,              # id do analítico (arquivos-base)
+      "source_file": 12,              # id do sintético de composições (SI)
+                                      # da UF e do sistema validados
       "engine_version": "1.4.0",
       "results": [
         {"code": "0307731", "status": "VA",
@@ -20,15 +21,19 @@ Corpo do POST:
       ]
     }
 
+A estrutura das composições (o analítico) é a mesma em todas as UFs; o
+custo muda com os preços da UF e do sistema, que estão no SI. Por isso a
+validação é ligada ao SI: uma por composição, mês, UF e sistema.
+
 `status`: VA (validada), DI (divergente) ou ER (erro no cálculo). Cada
-composição é achada pelo código entre as composições daquele analítico.
-Uma validação já existente para a mesma composição e o mesmo analítico é
-substituída (o composition-engine pode validar de novo). A diferença é
-calculada aqui (calculado - referência).
+composição é achada pelo código entre as composições do analítico do
+mesmo mês. Uma validação já existente para a mesma composição e o mesmo
+SI é substituída (o composition-engine pode validar de novo). A diferença
+é calculada aqui (calculado - referência).
 
 Resposta: {"saved": 6045, "errors": [{"code": "9999999", "error": "..."}]}.
-Códigos que não existem no analítico vão para "errors" e não impedem a
-gravação dos outros.
+Códigos que não existem no analítico do mês vão para "errors" e não
+impedem a gravação dos outros.
 
 Autenticação do POST: cabeçalho `Authorization: Token <token>`, com o
 token em COMPOSITION_ENGINE_TOKEN (variável de ambiente). Sem a variável,
@@ -48,7 +53,7 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission
 from rest_framework.response import Response
 
 from core.models import Composition, CompositionValidation, SourceFile
-from core.usefuls.choices import ANALITICO
+from core.usefuls.choices import ANALITICO, SINTETICO
 
 MAX_RESULTS = 20_000  # o maior analítico conhecido tem ~6.400 composições
 
@@ -71,11 +76,12 @@ class CompositionValidationSerializer(serializers.ModelSerializer):
     code = serializers.CharField(source="composition.generic_item.code", read_only=True)
     data_base = serializers.DateField(source="source_file.data_base", read_only=True)
     uf = serializers.CharField(source="source_file.uf", read_only=True)
+    type_system = serializers.CharField(source="source_file.type_system", read_only=True)
 
     class Meta:
         model = CompositionValidation
         fields = [
-            "id", "composition", "code", "source_file", "data_base", "uf", "status",
+            "id", "composition", "code", "source_file", "data_base", "uf", "type_system", "status",
             "computed_cost", "reference_cost", "difference", "message", "engine_version", "validated_at",
         ]  # fmt: skip
 
@@ -94,8 +100,10 @@ class BatchSerializer(serializers.Serializer):
     results = ResultSerializer(many=True, allow_empty=False, max_length=MAX_RESULTS)
 
     def validate_source_file(self, source_file):
-        if source_file.type_file != ANALITICO:
-            raise serializers.ValidationError("a validação é feita sobre um analítico (type_file AN)")
+        if source_file.type_file != SINTETICO:
+            raise serializers.ValidationError(
+                "informe o sintético de composições (type_file SI) da UF e do sistema validados"
+            )
         return source_file
 
 
@@ -103,10 +111,11 @@ class CompositionValidationFilter(django_filters.FilterSet):
     code = django_filters.CharFilter(field_name="composition__generic_item__code")
     data_base = django_filters.DateFilter(field_name="source_file__data_base")
     uf = django_filters.CharFilter(field_name="source_file__uf")
+    type_system = django_filters.CharFilter(field_name="source_file__type_system")
 
     class Meta:
         model = CompositionValidation
-        fields = ["source_file", "status", "code", "data_base", "uf"]
+        fields = ["source_file", "status", "code", "data_base", "uf", "type_system"]
 
 
 class CompositionValidationViewSet(
@@ -127,11 +136,17 @@ class CompositionValidationViewSet(
         version = batch.validated_data["engine_version"]
         results = batch.validated_data["results"]
 
+        # Composições do analítico do mesmo mês (a estrutura vale para todas as UFs).
         compositions = {
             composition.generic_item.code: composition
             for composition in Composition.objects.filter(
-                source_files=source_file, generic_item__code__in={r["code"] for r in results}
-            ).select_related("generic_item")
+                source_files__methodology=source_file.methodology,
+                source_files__data_base=source_file.data_base,
+                source_files__type_file=ANALITICO,
+                generic_item__code__in={r["code"] for r in results},
+            )
+            .select_related("generic_item")
+            .distinct()
         }
         now = timezone.now()
         errors, rows, seen = [], [], set()
@@ -139,7 +154,7 @@ class CompositionValidationViewSet(
             code = result["code"]
             composition = compositions.get(code)
             if composition is None:
-                errors.append({"code": code, "error": "composição não encontrada neste analítico"})
+                errors.append({"code": code, "error": "composição não encontrada no analítico do mês"})
                 continue
             if code in seen:
                 errors.append({"code": code, "error": "código repetido no envio; vale o primeiro"})

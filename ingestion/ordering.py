@@ -6,7 +6,8 @@ composições gravados por eles. Dentro do mesmo tipo, onerado antes de
 desonerado. É a ordem do caso de referência df-2023-07.
 
 Uma data-base é identificada por metodologia e data, como nas consultas
-do processamento (que filtram por `source_files__data_base`).
+do processamento (que filtram por `source_files__data_base`). Ela reúne o
+analítico do mês (um só, para todas as UFs) e os sintéticos de cada UF.
 """
 
 from __future__ import annotations
@@ -45,7 +46,12 @@ def pending_files(methodology: str, data_base: date) -> list[SourceFile]:
 
 
 def missing_synthetics(source_file: SourceFile) -> list[str]:
-    """Tipos de sintético ainda não processados na data-base do arquivo."""
+    """
+    Tipos de sintético ainda não processados na data-base do arquivo, em
+    qualquer UF. O analítico é a estrutura do mês, igual em todas as UFs:
+    para gravá-lo, basta que cada tipo de sintético tenha sido processado
+    em alguma UF (de onde vêm os itens e as descrições que ele cita).
+    """
     processed = set(
         SourceFile.objects.filter(
             methodology=source_file.methodology,

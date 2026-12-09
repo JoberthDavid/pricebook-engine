@@ -23,7 +23,7 @@ As dependências entre os apps são verificadas por `tests/test_architecture.py`
 
 ## Envio das planilhas
 
-No admin, a lista de arquivos de origem tem o botão **Enviar data-base**. Nele, informe metodologia, UF e mês e selecione todos os relatórios da data-base de uma vez. O tipo de cada arquivo e o sistema (com ou sem desoneração) são lidos do conteúdo; Encargos Sociais e Origem de Preços podem ir junto e são ignorados. Se algum arquivo tiver problema (UF ou mês diferentes, repetido, não reconhecido), nada é gravado. Depois do envio, os arquivos entram na fila de processamento, e o worker processa a data-base em ordem: sintéticos primeiro, analítico por último.
+No admin, a lista de arquivos de origem tem o botão **Enviar data-base**. Nele, informe metodologia, UF e mês e selecione todos os relatórios da data-base de uma vez. O tipo de cada arquivo e o sistema (com ou sem desoneração) são lidos do conteúdo; Encargos Sociais e Origem de Preços podem ir junto e são ignorados. O analítico é a estrutura das composições, igual em todas as UFs e nos dois sistemas: o banco guarda um por mês, e o analítico de uma segunda UF (ou do outro sistema) é ignorado com aviso. Os sintéticos são preços e entram por UF e sistema. Se algum arquivo tiver problema (UF ou mês diferentes, repetido, não reconhecido), nada é gravado. Depois do envio, os arquivos entram na fila de processamento, e o worker processa a data-base em ordem: sintéticos primeiro, analítico por último.
 
 A ação **Processar data-base** coloca na fila os arquivos pendentes de uma data-base já enviada. A ação **Processar arquivo** coloca na fila só os arquivos selecionados; um analítico é recusado enquanto os quatro sintéticos da data-base não estiverem processados.
 

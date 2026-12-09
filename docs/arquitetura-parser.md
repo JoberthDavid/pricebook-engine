@@ -732,3 +732,24 @@ muda o comportamento: um backend Celery teria uma tarefa que chama
 mesmo tempo continuam seguros, porque `claim_next` reserva cada item.
 O `ingestion` só pode usar a API pública (`import workers`), nunca um
 backend específico.
+
+## 16. Um analítico por mês, preços por UF
+
+Regra do domínio: a estrutura das composições (o analítico) é a mesma em
+todas as UFs e nos dois sistemas; só os custos de mão de obra e de
+equipamento mudam entre onerado e desonerado, e eles não são lidos do
+analítico. Os sintéticos (SI, MA, MO, EQ) são preços e mudam por UF e
+sistema.
+
+- `SourceFile` (migration 0007): `unique_file` (sem a UF) vira
+  `unique_analytic_per_data_base` (um AN por metodologia e mês) e
+  `unique_synthetic_per_uf` (um sintético por mês, UF, sistema e tipo).
+  A migration para, com a lista, se o banco já tiver dois analíticos no
+  mesmo mês.
+- Envio de data-base: o analítico é ignorado, com aviso, quando a
+  estrutura do mês já foi ingerida ou já veio no mesmo envio.
+- Ordem: o analítico exige cada tipo de sintético processado em alguma
+  UF do mês (as consultas da gravação já eram por data-base).
+- `CompositionValidation`: ligada ao SI da UF e do sistema, de onde vem
+  o custo de referência; uma validação por composição, mês, UF e
+  sistema. A API recebe o id do SI.

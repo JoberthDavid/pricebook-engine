@@ -91,7 +91,36 @@ def test_repeated_in_upload_or_already_in_database():
         methodology="SC", uf="DF", type_system="ON", type_file="SI", data_base=DATA_BASE, source_file="x.xlsx"
     )
     existing = plan(real_files({"SI.xlsx"}))
-    assert not existing.ok and "já existe para esta data-base" in existing.errors[0][1]
+    assert not existing.ok and "já existe para esta UF e data-base" in existing.errors[0][1]
+
+    # Outra UF no mesmo mês: os sintéticos entram.
+    other_uf = SourceFile.objects.filter(type_file="SI").update(uf="GO")
+    assert other_uf == 1 and plan(real_files({"SI.xlsx"})).ok
+
+
+@pytest.mark.django_db
+def test_analytic_is_ignored_when_the_month_structure_already_exists():
+    """O analítico é a estrutura do mês, igual em todas as UFs: entra uma vez só."""
+    existing = SourceFile.objects.create(
+        methodology="SC", uf="GO", type_system="DS", type_file="AN", data_base=DATA_BASE, source_file="an-go.xlsx"
+    )
+    result = plan(real_files({"SI.xlsx", "AN.xlsx"}))
+
+    assert result.ok, result.errors
+    assert [p.identification.type_file for p in result.to_create] == ["SI"]
+    assert result.ignored == [("DF_07-2023_AN.xlsx", f"a estrutura do mês já foi ingerida ({existing})")]
+
+
+@pytest.mark.django_db
+def test_second_analytic_in_the_same_upload_is_ignored():
+    (an,) = real_files({"AN.xlsx"})
+    an.seek(0)
+    copy = SimpleUploadedFile("DF_07-2023_AN-copia.xlsx", an.read())
+
+    result = plan(real_files({"AN.xlsx"}) + [copy])
+
+    assert [p.name for p in result.to_create] == ["DF_07-2023_AN.xlsx"]
+    assert result.ignored == [("DF_07-2023_AN-copia.xlsx", "a estrutura do mês já está neste envio (DF_07-2023_AN.xlsx)")]
 
 
 @pytest.mark.django_db

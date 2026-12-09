@@ -6,15 +6,18 @@ Envio de todos os arquivos de uma data-base de uma vez (fase 9b).
 
 - o arquivo é .xlsx ou .pdf e foi reconhecido;
 - metodologia, UF e data-base do conteúdo batem com as informadas;
-- não há dois arquivos do mesmo tipo e sistema, nem no envio nem no
-  banco (restrição unique_file do SourceFile);
+- não há dois sintéticos do mesmo tipo e sistema para a UF, nem no
+  envio nem no banco (restrição unique_synthetic_per_uf);
 - o conteúdo não é idêntico (mesmo SHA-256) ao de um arquivo já enviado.
 
 `describe` calcula o que o SourceFile guarda do envio: nome original,
 SHA-256 e formato.
 
 Relatórios reconhecidos que o sistema não ingere (Encargos Sociais,
-Origem de Preços) são ignorados e listados. Se houver qualquer erro,
+Origem de Preços) são ignorados e listados. O analítico também é
+ignorado quando a estrutura do mês já foi ingerida (ou já veio neste
+envio): ela é a mesma em todas as UFs e nos dois sistemas, e o banco
+guarda um analítico por data-base (unique_analytic_per_data_base). Se houver qualquer erro,
 nada é gravado (tudo ou nada); quem grava é o admin, com o plano pronto.
 """
 
@@ -27,6 +30,7 @@ from datetime import date
 from core.models import SourceFile
 from parsers import formats, registry
 from parsers.base import Identification, ReadError
+from structures.choices import ANALITICO
 
 
 def describe(content: bytes, name: str) -> dict[str, str]:
@@ -54,9 +58,15 @@ class PlannedFile:
     details: dict = field(default_factory=dict)  # describe()
 
     @property
-    def key(self) -> tuple[str, date, str, str]:
+    def is_analytic(self) -> bool:
+        return self.identification.type_file == ANALITICO
+
+    def key(self, uf: str) -> tuple:
+        """Chave de unicidade do SourceFile (um analítico por mês; sintéticos por UF)."""
         i = self.identification
-        return (i.methodology, i.data_base, i.type_system, i.type_file)
+        if self.is_analytic:
+            return (i.methodology, i.data_base, ANALITICO)
+        return (i.methodology, i.data_base, uf, i.type_system, i.type_file)
 
 
 @dataclass
@@ -125,18 +135,34 @@ def plan_upload(files, *, methodology: str, uf: str, data_base: date) -> UploadP
         plan.to_create.append(PlannedFile(name, identification, uploaded, details))
 
     seen: dict[tuple, str] = {}
+    kept: list[PlannedFile] = []
     for planned in plan.to_create:
-        if planned.key in seen:
-            plan.errors.append(
-                (planned.name, f"{planned.identification.report}: repetido no envio (igual a {seen[planned.key]})")
-            )
+        key = planned.key(uf)
+        if key not in seen:
+            seen[key] = planned.name
+            kept.append(planned)
+        elif planned.is_analytic:
+            plan.ignored.append((planned.name, f"a estrutura do mês já está neste envio ({seen[key]})"))
         else:
-            seen[planned.key] = planned.name
+            plan.errors.append((planned.name, f"{planned.identification.report}: repetido no envio (igual a {seen[key]})"))
+    plan.to_create = kept
 
+    kept = []
     for planned in plan.to_create:
-        m, d, system, type_file = planned.key
-        if SourceFile.objects.filter(methodology=m, data_base=d, type_system=system, type_file=type_file).exists():
-            plan.errors.append((planned.name, f"{planned.identification.report}: já existe para esta data-base"))
+        i = planned.identification
+        if planned.is_analytic:
+            existing = SourceFile.objects.filter(
+                methodology=i.methodology, data_base=i.data_base, type_file=ANALITICO
+            ).first()
+            if existing is not None:
+                plan.ignored.append((planned.name, f"a estrutura do mês já foi ingerida ({existing})"))
+                continue
+        elif SourceFile.objects.filter(
+            methodology=i.methodology, data_base=i.data_base, uf=uf, type_system=i.type_system, type_file=i.type_file
+        ).exists():
+            plan.errors.append((planned.name, f"{i.report}: já existe para esta UF e data-base"))
+        kept.append(planned)
+    plan.to_create = kept
 
     if not plan.to_create and not plan.errors:
         plan.errors.append(("", "nenhum arquivo para processar"))

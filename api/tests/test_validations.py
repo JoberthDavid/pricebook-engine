@@ -22,11 +22,17 @@ def engine(settings):
     return client
 
 
+def source_file(type_file, uf="DF", type_system="ON"):
+    return SourceFile.objects.create(
+        methodology="SC", uf=uf, type_system=type_system, type_file=type_file, data_base=date(2023, 7, 1),
+        source_file=f"{type_file}-{uf}-{type_system}.xlsx",
+    )  # fmt: skip
+
+
 @pytest.fixture
 def analytic(db):
-    an = SourceFile.objects.create(
-        methodology="SC", uf="DF", type_system="ON", type_file="AN", data_base=date(2023, 7, 1), source_file="an.xlsx"
-    )
+    """O SI de DF (preços da UF), depois de gravado o analítico do mês com duas composições."""
+    an = source_file("AN")
     unit = Unit.objects.create(unit="m³")
     for code in ("0307731", "0307732"):
         composition = Composition.objects.create(
@@ -36,7 +42,7 @@ def analytic(db):
             composition_group="03",
         )
         composition.source_files.add(an)
-    return an
+    return source_file("SI")
 
 
 def batch(source_file, *results, version="1.0.0"):
@@ -83,7 +89,7 @@ def test_unknown_and_repeated_codes_are_reported_without_blocking_the_others(eng
     assert response.json() == {
         "saved": 1,
         "errors": [
-            {"code": "9999999", "error": "composição não encontrada neste analítico"},
+            {"code": "9999999", "error": "composição não encontrada no analítico do mês"},
             {"code": "0307731", "error": "código repetido no envio; vale o primeiro"},
         ],
     }
@@ -99,13 +105,30 @@ def test_costs_are_optional_for_calculation_errors(engine, analytic):
 
 
 @pytest.mark.django_db
-def test_only_analytic_files_are_accepted(engine, analytic):
-    synthetic = SourceFile.objects.create(
-        methodology="SC", uf="DF", type_system="ON", type_file="SI", data_base=date(2023, 7, 1), source_file="si.xlsx"
-    )
-    response = post(engine, batch(synthetic, result()))
+def test_only_the_composition_synthetic_is_accepted(engine, analytic):
+    an = SourceFile.objects.get(type_file="AN")
+    response = post(engine, batch(an, result()))
 
-    assert response.status_code == 400 and "analítico" in str(response.json()["source_file"])
+    assert response.status_code == 400 and "type_file SI" in str(response.json()["source_file"])
+
+
+@pytest.mark.django_db
+def test_each_uf_and_system_has_its_own_validation(engine, analytic):
+    """A mesma composição (estrutura do mês) é validada contra os preços de cada UF e sistema."""
+    goias = source_file("SI", uf="GO")
+    relieved = source_file("SI", type_system="DS")
+
+    post(engine, batch(analytic, result(status="VA")))
+    post(engine, batch(goias, result(status="DI", computed="11")))
+    post(engine, batch(relieved, result(status="VA")))
+
+    rows = CompositionValidation.objects.order_by("source_file__uf", "source_file__type_system")
+    assert [(v.source_file.uf, v.source_file.type_system, v.status) for v in rows] == [
+        ("DF", "DS", "VA"),
+        ("DF", "ON", "VA"),
+        ("GO", "ON", "DI"),
+    ]
+    assert len({v.composition_id for v in rows}) == 1
 
 
 @pytest.mark.django_db
@@ -142,12 +165,18 @@ def test_reading_is_open_and_filterable(engine, analytic):
 
     everything = anonymous.get(URL).json()
     divergent = anonymous.get(URL, {"status": "DI"}).json()
-    by_code = anonymous.get(URL, {"code": "0307731", "data_base": "2023-07-01", "uf": "DF"}).json()
+    by_code = anonymous.get(URL, {"code": "0307731", "data_base": "2023-07-01", "uf": "DF", "type_system": "ON"}).json()
 
     assert everything["count"] == 2
     assert [row["code"] for row in divergent["results"]] == ["0307732"]
     (row,) = by_code["results"]
-    assert (row["status"], row["source_file"], row["data_base"], row["uf"]) == ("VA", analytic.pk, "2023-07-01", "DF")
+    assert (row["status"], row["source_file"], row["data_base"], row["uf"], row["type_system"]) == (
+        "VA",
+        analytic.pk,
+        "2023-07-01",
+        "DF",
+        "ON",
+    )
 
 
 @pytest.mark.django_db
