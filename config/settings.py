@@ -63,6 +63,7 @@ INSTALLED_APPS = [
     'django_filters',
     'structures',
     'parsers',
+    'parsers_sicro',
     'core',
     'api',
     'ingestion',

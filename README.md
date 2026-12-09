@@ -15,6 +15,7 @@ Cada app cuida de um domínio:
 | `ingestion` | Entrada das planilhas: tarefa do Celery, admin do `SourceFile` e testes de referência |
 | `structures` | Estruturas de dados do parser, em Python puro |
 | `parsers` | Núcleo dos parsers: contrato, registro e leitores de planilha |
+| `parsers_sicro` | Parsers das planilhas do SICRO (hoje: sintético de composições) |
 | `config` | Projeto Django: settings, URLs raiz, Celery, WSGI/ASGI e middleware |
 
 As dependências entre os apps são verificadas por `tests/test_architecture.py`.
@@ -52,7 +53,7 @@ pytest                 # testes unitários; não acessam S3 nem Redis
 pytest -m integration  # só os testes que usam o bucket S3 real
 ```
 
-Os testes dos apps `structures` e `parsers` e o teste de arquitetura (`tests/test_architecture.py`) são Python puro e rodam sem banco nem `.env`: `pytest structures/tests parsers/tests tests`. A suíte do `parsers` inclui a equivalência entre os leitores calamine e openpyxl nas planilhas reais.
+Os testes dos apps `structures`, `parsers` e `parsers_sicro` e o teste de arquitetura (`tests/test_architecture.py`) são Python puro e rodam sem banco nem `.env`: `pytest structures/tests parsers/tests parsers_sicro/tests tests`. A suíte do `parsers` inclui a equivalência entre os leitores calamine e openpyxl nas planilhas reais.
 
 Os testes de referência (`pytest -m reference`) processam planilhas reais do SICRO com o caminho de produção e comparam o banco resultante com um instantâneo gravado. São eles que garantem que a refatoração não muda o comportamento. Como gravar e conferir uma referência: [`ingestion/tests/reference_cases/README.md`](ingestion/tests/reference_cases/README.md).
 
