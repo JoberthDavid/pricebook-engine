@@ -38,6 +38,14 @@ Gera os mesmos registros que o parser do xlsx (`CompositionRecord` com
 - Linhas de total ("Custo ...", "Subtotal", "DMT") são ignoradas.
 - FIC ausente no título vale 0, como a célula vazia no xlsx.
 
+Composição com problema é pulada, e não recusa o arquivo: os erros dela
+viram avisos "composição X ignorada: ...", e o resultado sai com
+`skip_bad_compositions`, para a ingestão fazer o mesmo com o que não
+existir na data-base. Os PDFs publicados têm defeitos que não dá para
+corrigir na leitura (quantidade em branco, por exemplo; veja a seção 14
+de docs/arquitetura-parser.md). Problema fora de uma composição (linha
+antes do primeiro título, nenhuma composição) continua sendo erro.
+
 Os custos impressos não são lidos: o composition-engine recalcula e
 confere os custos das composições ingeridas.
 """
@@ -70,7 +78,7 @@ from structures.choices import (
 from structures.codes import composition_group
 from structures.graph import CompositionGraph
 from structures.records import CompositionRecord, InputRecord, SourceRef
-from structures.result import ParseResult, ResultBuilder
+from structures.result import ParseIssue, ParseResult, ResultBuilder
 
 CODE_LIMIT = 45  # o código da linha começa à esquerda deste x
 VALUES_START = 245  # à direita deste x ficam as colunas de valores
@@ -146,14 +154,18 @@ class SicroAnalyticPdfParser:
     file_format = formats.PDF
 
     def parse(self, content: bytes, context: ParseContext) -> ParseResult:
-        builder = ResultBuilder(str(self.methodology), str(self.type_file))
+        builder = ResultBuilder(str(self.methodology), str(self.type_file), skip_bad_compositions=True)
         for block in _blocks(_lines(content), builder):
+            errors_before = len(builder.issues)
             composition = _composition(block, builder)
             if composition is not None:
                 builder.compositions.append(composition)
+            else:
+                _skip(block, builder, errors_before)
 
         if not builder.compositions and not any(issue.is_error for issue in builder.issues):
-            builder.error("nenhuma composição encontrada no PDF", origin=SourceRef("página 1", 1))
+            message = "nenhuma composição aproveitável no PDF" if builder.skipped else "nenhuma composição encontrada no PDF"
+            builder.error(message, origin=SourceRef("página 1", 1))
         for code, count in CompositionGraph(builder.compositions).duplicates().items():
             builder.warning(f"composição {code} aparece {count} vezes no arquivo")
         return builder.build()
@@ -186,6 +198,17 @@ def _blocks(lines: Iterator[_Line], builder: ResultBuilder) -> Iterator[list[_Li
             builder.error(f"linha antes do primeiro título de composição: {line.text!r}", origin=line.origin)
     if block:
         yield block
+
+
+def _skip(block: list[_Line], builder: ResultBuilder, errors_before: int) -> None:
+    """Os erros de uma composição pulada viram avisos, com o código dela."""
+    code = block[2].words[0].text if len(block) > 2 and _is_composition_line(block[2]) else None
+    label = f"composição {code} ignorada" if code else "bloco de composição ignorado"
+    builder.skipped.append(code or "?")
+    for position in range(errors_before, len(builder.issues)):
+        issue = builder.issues[position]
+        if issue.is_error:
+            builder.issues[position] = ParseIssue.warning(f"{label}: {issue.message}", origin=issue.origin, column=issue.column)
 
 
 # ----------------------------------------------------------------------

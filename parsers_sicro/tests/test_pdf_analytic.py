@@ -140,17 +140,30 @@ def test_generated_page_with_fic_and_loose_line():
     ]
 
 
-def test_generated_errors():
+def test_generated_bad_composition_is_skipped():
+    good = page(workmen(100, ("P9801", "Ajudante", "1,0", "h")), code="0307732")
     content = pdf(
         [
             page(workmen(100, ("M0001", "Fora da seção", "1,0", "h"), ("P9801", "Sem unidade", "1,0", ""))),
+            good,
             [(19, 46, "SISTEMA DE CUSTOS REFERENCIAIS DE OBRAS - SICRO")],
         ]
     )
     result = SicroAnalyticPdfParser().parse(content, CONTEXT)
 
+    assert result.ok and result.skip_bad_compositions
+    assert [c.code for c in result.compositions] == ["0307732"]
+    assert result.skipped == ("0307731", "?")
+    assert [(w.origin.sheet, w.message) for w in result.warnings] == [
+        ("página 1", "composição 0307731 ignorada: composição 0307731, mão de obra M0001: código fora do padrão da seção B"),
+        ("página 1", "composição 0307731 ignorada: composição 0307731, mão de obra P9801: coluna 'unidade' vazia"),
+        ("página 3", "bloco de composição ignorado: composição sem a linha 'Custo Unitário de Referência' e a do código, logo depois do título"),
+    ]
+
+
+def test_generated_nothing_usable_is_refused():
+    content = pdf([page(workmen(100, ("M0001", "Fora da seção", "1,0", "h")))])
+    result = SicroAnalyticPdfParser().parse(content, CONTEXT)
+
     assert not result.ok and result.compositions == ()
-    messages = [(e.origin.sheet, e.message) for e in result.errors]
-    assert messages[0] == ("página 1", "composição 0307731, mão de obra M0001: código fora do padrão da seção B")
-    assert messages[1][1].endswith("coluna 'unidade' vazia")
-    assert messages[2] == ("página 2", "composição sem a linha 'Custo Unitário de Referência' e a do código, logo depois do título")
+    assert [e.message for e in result.errors] == ["nenhuma composição aproveitável no PDF"]

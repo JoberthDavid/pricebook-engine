@@ -13,7 +13,7 @@ pandas.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from django.db import transaction
 
@@ -49,11 +49,14 @@ class IngestReport:
     monetary_values: int = 0
     compositions: int = 0
     inputs: int = 0
+    skipped_compositions: int = 0
     warnings: tuple[ParseIssue, ...] = field(default_factory=tuple)
 
     def __str__(self) -> str:
         if self.compositions:
             counts = f"{self.compositions} composições, {self.inputs} insumos"
+            if self.skipped_compositions:
+                counts += f", {self.skipped_compositions} composição(ões) ignorada(s)"
         else:
             counts = (
                 f"{self.items} itens, {self.descriptions} descrições, "
@@ -101,9 +104,21 @@ def ingest(result: ParseResult, source_file: SourceFile) -> IngestReport:
 
 def _ingest_analytic(result: ParseResult, source_file: SourceFile) -> IngestReport:
     lookups = writers.load_analytic_lookups(source_file)
-    missing = writers.missing_for_analytic(result, lookups)
+    missing = writers.missing_by_composition(result, lookups)
+    skipped_warnings: tuple[ParseIssue, ...] = ()
+    if missing and not result.skip_bad_compositions:
+        raise IngestionRefused(source_file, tuple(issue for issues in missing.values() for issue in issues))
     if missing:
-        raise IngestionRefused(source_file, tuple(missing))
+        # Pula as composições com referência ausente da data-base (PDF).
+        skipped_warnings = tuple(
+            ParseIssue.warning(f"composição {code} ignorada: {issue.message}", origin=issue.origin)
+            for code, issues in missing.items()
+            for issue in issues
+        )
+        kept = tuple(c for c in result.compositions if c.code not in missing)
+        if not kept:
+            raise IngestionRefused(source_file, tuple(issue for issues in missing.values() for issue in issues))
+        result = replace(result, compositions=kept)
 
     # Ciclo entre composições vira aviso, não recusa: o caminho antigo não
     # verifica, e recusar mudaria quais arquivos são aceitos.
@@ -120,7 +135,8 @@ def _ingest_analytic(result: ParseResult, source_file: SourceFile) -> IngestRepo
         type_file=result.type_file,
         compositions=counts.compositions,
         inputs=sum(counts.inputs.values()),
-        warnings=result.warnings + cycles,
+        skipped_compositions=len(result.skipped) + len(missing),
+        warnings=result.warnings + skipped_warnings + cycles,
     )
 
 

@@ -650,13 +650,30 @@ A modelagem não muda. A única mudança no banco é a migration
 Lidos os 6.060 blocos do analítico, 6.045 saem sem erro. Os que restam
 são defeitos do arquivo publicado, não da leitura:
 
-| Problema | Ocorrências | Efeito hoje |
+| Problema | Ocorrências | Efeito |
 |---|---|---|
-| Quantidade em branco (o custo da linha está impresso) | 26 linhas em 15 composições | erro de leitura |
-| Linha de tempo fixo só com o código do item | 3 | erro de leitura |
+| Quantidade em branco (o custo da linha está impresso) | 26 linhas em 15 composições | composição ignorada na leitura |
+| Linha de tempo fixo só com o código do item | 3 | composição ignorada na leitura |
 | Código de 6 dígitos (zero à esquerda perdido), por exemplo 407819 | 12 | aviso; lido como 0407819 |
-| Descrição truncada no sintético SI (o AN traz a descrição inteira) | 4 composições | a ingestão recusa: a descrição não está na data-base |
-| Insumo ausente dos sintéticos (M3511 em 36 linhas, 5931414 em 1) | 37 linhas | a ingestão recusa: o código não está na data-base |
+| Descrição truncada no sintético SI (o AN traz a descrição inteira) | 4 composições | composição ignorada na ingestão |
+| Insumo ausente dos sintéticos (M3511 em 36 linhas, 5931414 em 1) | 19 composições | composição ignorada na ingestão |
 
-Como a ingestão é tudo ou nada, o analítico de DF 01/2017 é recusado
-enquanto a política para esses casos não for decidida.
+### 14.2 Política: pular a composição com problema
+
+Decisão do projeto: no analítico em PDF, uma composição com problema é
+pulada, e as outras são gravadas. O arquivo não é recusado por causa dela.
+
+- O parser marca o resultado com `skip_bad_compositions`. Os erros de
+  cada composição pulada viram avisos "composição X ignorada: motivo", e
+  o código dela vai para `ParseResult.skipped`.
+- Na ingestão, se o resultado tem essa marca, as composições que citam
+  algo ausente da data-base (código, descrição ou unidade) também são
+  puladas, com o mesmo tipo de aviso. As demais são gravadas numa
+  transação só.
+- O relatório da ingestão informa quantas composições foram ignoradas,
+  e os avisos dizem quais e por quê.
+- Se nenhuma composição sobrar, o arquivo é recusado.
+- O analítico em xlsx continua tudo ou nada.
+
+Em DF 01/2017 isso dá 6.022 composições gravadas e 38 ignoradas (15 na
+leitura e 23 na ingestão).

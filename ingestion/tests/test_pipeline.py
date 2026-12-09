@@ -296,3 +296,36 @@ def test_analytic_without_synthetics_is_refused():
         pipeline.process(xlsx(analytic_rows()), source_file("AN"))
     messages = [issue.message for issue in refused.value.issues]
     assert any("não está no sintético de composições da data-base" in m for m in messages)
+
+
+@pytest.mark.django_db
+def test_analytic_that_skips_bad_compositions_writes_the_others():
+    """Analítico em PDF: composição com referência ausente é pulada, com aviso."""
+    from dataclasses import replace
+
+    from core.models import Composition
+
+    an = small_data_base()
+    parsed = pipeline.parse(xlsx(analytic_rows()), an)
+    (good,) = parsed.compositions
+    material = next(record for record in good.inputs if record.kind == "MA")
+    bad = replace(good, code="1107892", description="Concreto", inputs=(replace(material, code="M9999"),))
+    result = replace(parsed, compositions=(good, bad), skip_bad_compositions=True, skipped=("0000001",))
+
+    report = pipeline.ingest(result, an)
+
+    assert (report.compositions, report.inputs, report.skipped_compositions) == (1, 8, 2)
+    assert [c.generic_item.code for c in Composition.objects.all()] == ["1000001"]
+    (warning,) = [w for w in report.warnings if "ignorada" in w.message]
+    assert warning.message.startswith("composição 1107892 ignorada: ") and "insumo M9999 (MA)" in warning.message
+    assert "2 composição(ões) ignorada(s)" in str(report)
+
+
+@pytest.mark.django_db
+def test_analytic_that_skips_bad_compositions_is_refused_when_none_is_left():
+    from dataclasses import replace
+
+    an = small_data_base()
+    parsed = pipeline.parse(xlsx(analytic_rows(extra_material="M9999")), an)
+    with pytest.raises(pipeline.IngestionRefused):
+        pipeline.ingest(replace(parsed, skip_bad_compositions=True), an)

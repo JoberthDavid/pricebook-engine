@@ -187,12 +187,19 @@ def missing_for_analytic(result: ParseResult, lookups: AnalyticLookups) -> list[
     O que o analítico cita e a data-base não tem. O caminho antigo parava
     com KeyError no meio da gravação; aqui o arquivo é recusado antes.
     """
-    issues: list[ParseIssue] = []
+    return [issue for issues in missing_by_composition(result, lookups).values() for issue in issues]
 
-    def missing(message: str, origin: SourceRef | None) -> None:
-        issues.append(ParseIssue.error(message, origin=origin))
+
+def missing_by_composition(result: ParseResult, lookups: AnalyticLookups) -> dict[str, list[ParseIssue]]:
+    """`missing_for_analytic`, separado pela composição que tem o problema."""
+    found: dict[str, list[ParseIssue]] = {}
 
     for composition in result.compositions:
+        issues: list[ParseIssue] = []
+
+        def missing(message: str, origin: SourceRef | None, issues=issues) -> None:
+            issues.append(ParseIssue.error(message, origin=origin))
+
         if composition.code not in lookups.composition_items:
             missing(f"composição {composition.code} não está no sintético de composições da data-base", composition.origin)
         if composition.description not in lookups.descriptions:
@@ -208,7 +215,9 @@ def missing_for_analytic(result: ParseResult, lookups: AnalyticLookups) -> list[
                     )
             if record.unit not in lookups.units:
                 missing(f"composição {composition.code}: unidade {record.unit!r} não cadastrada", record.origin)
-    return issues
+        if issues:
+            found.setdefault(composition.code, []).extend(issues)
+    return found
 
 
 @dataclass(frozen=True)

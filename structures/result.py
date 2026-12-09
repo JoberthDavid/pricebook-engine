@@ -63,6 +63,10 @@ class ParseResult:
     monetary_values: tuple[MonetaryValueRecord, ...] = ()
     compositions: tuple[CompositionRecord, ...] = ()
     issues: tuple[ParseIssue, ...] = ()
+    # Analítico: uma composição com problema é pulada (e vira aviso) em vez
+    # de recusar o arquivo. Vale na leitura e na conferência com a data-base.
+    skip_bad_compositions: bool = False
+    skipped: tuple[str, ...] = ()  # composições puladas pelo parser (código, ou "?" sem código)
 
     @property
     def ok(self) -> bool:
@@ -90,6 +94,8 @@ class ResultBuilder:
     monetary_values: list[MonetaryValueRecord] = field(default_factory=list)
     compositions: list[CompositionRecord] = field(default_factory=list)
     issues: list[ParseIssue] = field(default_factory=list)
+    skip_bad_compositions: bool = False
+    skipped: list[str] = field(default_factory=list)
 
     def error(self, message: str, *, origin: SourceRef | None = None, column: str | None = None) -> None:
         self.issues.append(ParseIssue.error(message, origin=origin, column=column))
@@ -105,4 +111,6 @@ class ResultBuilder:
             monetary_values=tuple(self.monetary_values),
             compositions=tuple(self.compositions),
             issues=tuple(self.issues),
+            skip_bad_compositions=self.skip_bad_compositions,
+            skipped=tuple(self.skipped),
         )
