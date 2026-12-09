@@ -18,7 +18,7 @@ from parsers.readers import get_reader
 pytest.importorskip("python_calamine")
 pytest.importorskip("openpyxl")
 
-CASES = Path(__file__).resolve().parents[2] / "core" / "tests" / "reference_cases"
+CASES = Path(__file__).resolve().parents[2] / "ingestion" / "tests" / "reference_cases"
 FILES = sorted(CASES.glob("*/*.xlsx"))
 
 

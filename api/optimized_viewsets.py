@@ -2,7 +2,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
-from core.api.viewsets import ReadOnly
+from api.viewsets import ReadOnly
 from core.models import (
     Composition,
     EquipmentItem,
@@ -12,7 +12,7 @@ from core.models import (
     TransportItem,
 )
 
-from core.api.optimized_filters import (
+from api.optimized_filters import (
     EquipmentCalculationFilter,
     WorkmanCalculationFilter,
     MaterialCalculationFilter,
@@ -20,7 +20,7 @@ from core.api.optimized_filters import (
     TransportCalculationFilter,
 )
 
-from core.api.optimized_serializers import (
+from api.optimized_serializers import (
     CompositionStructureActivitySerializer,
     EquipmentCalculationSerializer,
     WorkmanCalculationSerializer,

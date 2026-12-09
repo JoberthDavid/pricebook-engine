@@ -31,7 +31,7 @@ from core.models import (
     Unit,
     WorkmanItem,
 )
-from core.reference.compare import FORMAT_VERSION, sort_records
+from ingestion.reference.compare import FORMAT_VERSION, sort_records
 
 
 def source_file_label(source_file: SourceFile) -> str:

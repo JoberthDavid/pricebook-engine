@@ -58,12 +58,16 @@ Fora do escopo desta refatoração: mudar os models existentes, a API REST e o f
 ### 3.1 Camadas
 
 ```
-┌──────────────────────────────────────────────────────────────────────┐
-│ core  (app existente: models, admin, API, tasks)                     │
-│   └── core/ingestion/   adaptador: ParseResult → models + bulk_create │
-└───────────────▲──────────────────────────────────────────────────────┘
-                │ usa somente o registro (registry) e o ParseResult
-┌───────────────┴──────────────────────────────────────────────────────┐
+┌────────────────────────┐   ┌──────────────────────────────────────────┐
+│ api  (consulta REST)   │   │ ingestion  (tarefa do Celery, admin do   │
+│                        │   │ SourceFile, adaptador ParseResult →      │
+│                        │   │ models + bulk_create)                    │
+└───────────┬────────────┘   └───────┬──────────────────▲───────────────┘
+            │ lê                     │ grava            │ usa somente o
+┌───────────▼────────────────────────▼─────┐            │ registro e o
+│ core  (models e migrations, sem mudança) │            │ ParseResult
+└──────────────────────────────────────────┘            │
+┌───────────────────────────────────────────────────────┴──────────────┐
 │ parsers  (app núcleo: contrato, registro de parsers, leitores)       │
 │   ├── parsers_sicro   (app plug-in: AN, SI, MA, MO, EQ)              │
 │   └── parsers_sinapi  (app plug-in futuro)                           │
@@ -78,14 +82,16 @@ Fora do escopo desta refatoração: mudar os models existentes, a API REST e o f
 ### 3.2 Regra de dependência
 
 ```
-core  ──▶  parsers  ──▶  structures
-             ▲
-parsers_sicro ┘ (e também ──▶ structures)
+api ───▶ core ◀─── ingestion ──▶ parsers ──▶ structures
+                                    ▲
+                    parsers_sicro ──┘ (e também ──▶ structures)
 ```
 
 - `structures` **não importa nada** do projeto nem do Django.
 - `parsers` e `parsers_*` importam só `structures` e a biblioteca de leitura. A única exceção é o `apps.py` de cada app, que registra o parser.
-- `core` conhece o **registro** e o **`ParseResult`**, nunca um parser específico.
+- `ingestion` conhece o **registro** e o **`ParseResult`**, nunca um parser específico.
+- `core` guarda só os models (e, até a fase 7, o caminho antigo em `core/usefuls`). Não depende de `api`, `ingestion` nem dos parsers.
+- `api` só lê os models. Não depende de `ingestion` nem dos parsers.
 - **Nenhuma seta volta.** Um teste de arquitetura garante isso (seção 8.3).
 
 ### 3.3 Fluxo após a refatoração
@@ -98,7 +104,7 @@ tasks.process_file_in_background(id)
   ├─ 3. result = parser.parse(conteudo, contexto)   (puro: sem banco)
   ├─ 4. structures.graph.validate(result)           (referências e ciclos)
   ├─ 5. se houver erros: registra o relatório no log e para
-  └─ 6. core.ingestion.ingest(result, source_file)  (transaction.atomic + bulk_create)
+  └─ 6. ingestion.ingest(result, source_file)  (transaction.atomic + bulk_create)
 ```
 
 ---
@@ -435,12 +441,12 @@ As checagens hoje feitas com `.str.fullmatch` e `to_numeric` viram funções por
 
 ---
 
-## 7. Ingestão (`core/ingestion/`)
+## 7. Ingestão (app `ingestion`)
 
 O que hoje está em `processing_file.py` e `data_structure.py` (os `*Preparer`) vira o adaptador:
 
 ```
-core/ingestion/
+ingestion/
 ├── __init__.py        # ingest(result, source_file) -> IngestReport
 ├── lookups.py         # carrega unidades, itens e descrições existentes (1 consulta cada)
 ├── writers.py         # bulk_create por tipo de model
@@ -483,7 +489,7 @@ def ingest(result: ParseResult, source_file: SourceFile) -> IngestReport:
 | `structures` | `to_decimal`, normalização de códigos, ciclos e ordem topológica com grafos pequenos montados à mão | Não |
 | `parsers` | registro (duplicidade, tipo não suportado), equivalência entre leitores | Não |
 | `parsers_sicro` | cada regra de `rules.py` com linhas reais, máquina de estados com recortes do ANALÍTICO, sintéticos com recortes de SI/MA/MO/EQ | Não |
-| `core/ingestion` | mapeamento para os models, transação (falha no meio não grava nada), referências ausentes | Sim |
+| `ingestion` | mapeamento para os models, transação (falha no meio não grava nada), referências ausentes | Sim |
 
 ### 8.2 Testes de referência (antes de começar)
 
@@ -515,9 +521,10 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 | 0 | Testes de referência com o código atual (seção 8.2) | **Concluída.** Caso `df-2023-07` (SICRO DF 07/2023) gravado e verde |
 | 1 | App `structures`: registros, `money`, `result`, `graph`, e `choices` movido | **Concluída.** Testes unitários e de arquitetura verdes; nenhuma migration nova |
 | 2 | App `parsers`: contrato, registro e leitores (calamine e openpyxl) | **Concluída.** Equivalência entre leitores nas 7 planilhas de DF 07/2023 |
+| 2b | Separação do `core` por domínio: `api` (consulta) e `ingestion` (tarefa, admin do `SourceFile`, referência). Models ficam no `core` | **Concluída.** URLs, nome da tarefa do Celery e banco sem mudança; referência verde |
 | 3 | `parsers_sicro`: **SI** | Referência do SI reproduzida |
 | 4 | `parsers_sicro`: **MA, MO, EQ** | Referências reproduzidas |
-| 5 | `core/ingestion` ligado por tipo de arquivo, com flag (`SCRAPER_NEW_PIPELINE = {"SI", "MA", …}`) | Produção usando o caminho novo para os tipos migrados |
+| 5 | `ingestion` ligado por tipo de arquivo, com flag (`SCRAPER_NEW_PIPELINE = {"SI", "MA", …}`) | Produção usando o caminho novo para os tipos migrados |
 | 6 | `parsers_sicro`: **ANALÍTICO** (máquina de estados), com validação do grafo | Referência do AN reproduzida, inclusive FIC e produção (D4) |
 | 7 | Remoção do caminho antigo: `processing_file.py`, `data_structure.py`, validadores baseados em pandas | pandas, numpy, openpyxl\* e xlrd fora do `requirements.txt` |
 | 8 (opcional) | `tree.py`, `parsers_sinapi` | — |
@@ -558,7 +565,7 @@ Os dois caminhos convivem entre as fases 3 e 7. A flag permite voltar ao caminho
 
 ## 12. Referências no código atual
 
-- `core/tasks.py`: `process_file_in_background`, ponto de entrada (Celery).
+- `ingestion/tasks.py` (era `core/tasks.py`): `process_file_in_background`, ponto de entrada (Celery). O nome da tarefa continua `core.tasks.process_file_in_background`.
 - `core/usefuls/processing_file.py`: `FileXlsxPreparer`, `FileXlsxProcessor`, `AllocationPreparer` e demais `*Preparer`.
 - `core/usefuls/data_structure.py`: `CompositionPreparer` e preparadores de insumos.
 - `core/usefuls/si_validator.py`, `synthetic_validator.py`, `analytical_validator.py`, `xlsx_validator.py`: detecção e validação.

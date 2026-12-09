@@ -33,7 +33,7 @@ from core.usefuls.choices import (
 )
 
 
-from core.api.serializers import (
+from api.serializers import (
     SourceFileFullyDetailedSerializer,
     SourceFilePartiallyDetailedSerializer,
     GenericDescriptionSerializer,

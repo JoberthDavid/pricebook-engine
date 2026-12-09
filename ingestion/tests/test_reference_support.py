@@ -11,8 +11,8 @@ from datetime import date
 
 import pytest
 
-from core.reference import compare
-from core.reference.cases import (
+from ingestion.reference import compare
+from ingestion.reference.cases import (
     InvalidManifest,
     discover_cases,
     load_case,

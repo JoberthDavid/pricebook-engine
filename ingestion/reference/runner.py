@@ -1,7 +1,7 @@
 """
 Processa um caso de referência pelo caminho de produção.
 
-Cada planilha passa por `core.tasks.process_file_in_background`, a
+Cada planilha passa por `ingestion.tasks.process_file_in_background`, a
 mesma função que o Celery executa. Só o S3 é substituído: o cliente
 boto3 devolve os bytes do arquivo local. Assim, quando a fase 5 trocar a
 chamada dentro de `tasks.py`, estes testes passam a cobrir o caminho
@@ -13,9 +13,9 @@ from __future__ import annotations
 import io
 from unittest import mock
 
-from core import tasks
+from ingestion import tasks
 from core.models import SourceFile
-from core.reference.cases import ReferenceCase
+from ingestion.reference.cases import ReferenceCase
 
 
 class _FakeS3:

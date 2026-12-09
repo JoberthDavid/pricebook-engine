@@ -3,7 +3,7 @@ Testes de referência (fase 0 de docs/arquitetura-parser.md, seção 8.2).
 
 Um *caso de referência* é um conjunto de planilhas reais de uma mesma
 data-base, processadas em ordem pelo caminho de produção
-(`core.tasks.process_file_in_background`). O estado do banco depois do
+(`ingestion.tasks.process_file_in_background`). O estado do banco depois do
 processamento vira um *instantâneo* (snapshot) em JSON, com chaves
 naturais (códigos, descrições, unidades) em vez de chaves primárias, e
 é gravado compactado no repositório. Cada fase da migração precisa

@@ -1,7 +1,7 @@
 """
 Testes de referência (fase 0 de docs/arquitetura-parser.md).
 
-Para cada caso em core/tests/reference_cases/, processa as planilhas com
+Para cada caso em ingestion/tests/reference_cases/, processa as planilhas com
 o caminho de produção e compara o banco resultante com o instantâneo
 gravado em expected.json.gz.
 
@@ -15,7 +15,7 @@ Variáveis de ambiente:
 - SCRAPER_REFERENCE_STRICT=1: planilha ou referência ausente faz o teste
   falhar em vez de ser ignorado.
 
-O passo a passo está em core/tests/reference_cases/README.md.
+O passo a passo está em ingestion/tests/reference_cases/README.md.
 """
 
 from __future__ import annotations
@@ -24,8 +24,8 @@ import os
 
 import pytest
 
-from core.reference import compare
-from core.reference.cases import CASES_DIR, FILES_ENV, discover_cases
+from ingestion.reference import compare
+from ingestion.reference.cases import CASES_DIR, FILES_ENV, discover_cases
 
 UPDATE = os.environ.get("SCRAPER_REFERENCE_UPDATE") == "1"
 STRICT = os.environ.get("SCRAPER_REFERENCE_STRICT") == "1"
@@ -40,7 +40,7 @@ def test_reference_case(case):
     if case is None:
         pytest.skip(
             f"Nenhum caso de referência em {CASES_DIR}. "
-            "Veja core/tests/reference_cases/README.md."
+            "Veja ingestion/tests/reference_cases/README.md."
         )
 
     missing = case.missing_files()
@@ -64,8 +64,8 @@ def test_reference_case(case):
         pytest.skip(message)
 
     # Importados aqui para que a coleta dos testes não dependa do banco.
-    from core.reference.runner import run_case
-    from core.reference.snapshot import take_snapshot
+    from ingestion.reference.runner import run_case
+    from ingestion.reference.snapshot import take_snapshot
 
     run_case(case)
     actual = take_snapshot()

@@ -3,7 +3,7 @@ Leitura dos casos de referência. Python puro: não importa Django.
 
 Estrutura de um caso:
 
-    core/tests/reference_cases/<nome>/
+    ingestion/tests/reference_cases/<nome>/
     ├── manifest.json        # planilhas e ordem de processamento
     ├── expected.json.gz     # instantâneo gravado com o código atual
     └── *.xlsx               # planilhas (opcional, ver abaixo)

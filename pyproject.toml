@@ -12,10 +12,10 @@ select = ["E9", "F63", "F7", "F82"]
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "scraper.settings"
-testpaths = ["core/tests", "structures/tests", "parsers/tests", "tests"]
+testpaths = ["core/tests", "api/tests", "ingestion/tests", "structures/tests", "parsers/tests", "tests"]
 addopts = "-m 'not integration'"
 markers = [
     "integration: testes que usam serviços reais (S3). Rodam só com `pytest -m integration`.",
     "s3: testes que usam o bucket S3 configurado.",
-    "reference: testes de referência com planilhas reais (ver core/tests/reference_cases/README.md).",
+    "reference: testes de referência com planilhas reais (ver ingestion/tests/reference_cases/README.md).",
 ]

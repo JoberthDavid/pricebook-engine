@@ -4,6 +4,21 @@
 
 API Django REST que importa as planilhas do SICRO (arquivos analíticos e sintéticos) e expõe composições, insumos e valores monetários para os demais serviços. O processamento roda em tarefas Celery (Redis) e os arquivos ficam no S3.
 
+## Estrutura
+
+Cada app cuida de um domínio:
+
+| App | Conteúdo |
+|---|---|
+| `core` | Models e migrations. Até a fase 7, também o caminho antigo de processamento (`core/usefuls`) |
+| `api` | API REST de consulta: viewsets, serializers, filtros e rotas |
+| `ingestion` | Entrada das planilhas: tarefa do Celery, admin do `SourceFile` e testes de referência |
+| `structures` | Estruturas de dados do parser, em Python puro |
+| `parsers` | Núcleo dos parsers: contrato, registro e leitores de planilha |
+| `scraper` | Projeto Django: settings, URLs raiz, Celery, WSGI/ASGI e middleware |
+
+As dependências entre os apps são verificadas por `tests/test_architecture.py`.
+
 ## Configuração
 
 Crie um `.env` a partir do `.env.example`. As variáveis obrigatórias são `SECRET_KEY`, as quatro `AWS_*` e `REDIS_URL`.
@@ -39,7 +54,7 @@ pytest -m integration  # só os testes que usam o bucket S3 real
 
 Os testes dos apps `structures` e `parsers` e o teste de arquitetura (`tests/test_architecture.py`) são Python puro e rodam sem banco nem `.env`: `pytest structures/tests parsers/tests tests`. A suíte do `parsers` inclui a equivalência entre os leitores calamine e openpyxl nas planilhas reais.
 
-Os testes de referência (`pytest -m reference`) processam planilhas reais do SICRO com o caminho de produção e comparam o banco resultante com um instantâneo gravado. São eles que garantem que a refatoração não muda o comportamento. Como gravar e conferir uma referência: [`core/tests/reference_cases/README.md`](core/tests/reference_cases/README.md).
+Os testes de referência (`pytest -m reference`) processam planilhas reais do SICRO com o caminho de produção e comparam o banco resultante com um instantâneo gravado. São eles que garantem que a refatoração não muda o comportamento. Como gravar e conferir uma referência: [`ingestion/tests/reference_cases/README.md`](ingestion/tests/reference_cases/README.md).
 
 Os testes unitários usam um banco SQLite de teste e não precisam das credenciais reais, mas as variáveis obrigatórias precisam existir (valores fictícios bastam).
 

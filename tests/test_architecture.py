@@ -1,15 +1,17 @@
 """
 Regra de dependência entre os apps (docs/arquitetura-parser.md, 3.2 e 8.3).
 
-    core  ──▶  parsers  ──▶  structures
-                 ▲
-    parsers_<metodologia> ┘ (e também ──▶ structures)
+    api ───────▶ core ◀─────── ingestion ──▶ parsers ──▶ structures
+                                                ▲
+                          parsers_<metodologia> ┘ (e também ──▶ structures)
+
+Parte 1, parsers e estruturas (Python puro).
 
 Percorre os .py de `structures`, `parsers` e `parsers_*` com `ast` e
 falha se encontrar:
 
 - Django, exceto `django.apps` nos `apps.py`;
-- `core`;
+- `core`, `api` ou `ingestion`;
 - pandas ou numpy (objetivo 6: o parser novo não usa nenhum dos dois);
 - em `structures`, qualquer app de parser;
 - em `parsers`, algum app de metodologia (`parsers_*`).
@@ -75,8 +77,8 @@ def _violation(package: str, path: Path, module: str) -> str | None:
         if path.name == "apps.py" and (module == "django.apps" or module.startswith("django.apps.")):
             return None
         return "Django só pode ser importado em apps.py (django.apps)"
-    if top == "core":
-        return "não pode depender de core"
+    if top in {"core", "api", "ingestion"}:
+        return f"não pode depender de {top}"
     if top in {"pandas", "numpy"}:
         return f"não pode usar {top}"
     if package == "structures" and (top == "parsers" or top.startswith("parsers_")):
@@ -147,3 +149,71 @@ def test_relative_imports_are_resolved(tmp_path, monkeypatch):
         (3, "core.models"),
     ]
     assert _imports(package / "__init__.py") == [(1, "parsers_demo")]
+
+
+# ----------------------------------------------------------------------
+# Parte 2: apps de domínio do Django (código de produção, sem os testes)
+# ----------------------------------------------------------------------
+#
+# - core (models): não depende da API, da ingestão nem dos parsers.
+# - api (consulta): só lê os models; não depende da ingestão nem dos parsers.
+# - ingestion (entrada das planilhas): usa o núcleo `parsers` e os
+#   models, mas não um app de metodologia diretamente (eles se registram
+#   no registro de parsers).
+
+DOMAIN_RULES: dict[str, set[str]] = {
+    "core": {"api", "ingestion", "parsers"},
+    "api": {"ingestion", "parsers"},
+    "ingestion": {"api"},
+}
+
+
+def _domain_violation(package: str, module: str) -> str | None:
+    top = _top(module)
+    if top in DOMAIN_RULES[package] or (top.startswith("parsers_") and package in DOMAIN_RULES):
+        return f"{package} não pode depender de {top}"
+    return None
+
+
+def _production_files(package: str) -> list[Path]:
+    return [
+        p
+        for p in _python_files(package)
+        if "tests" not in p.relative_to(ROOT / package).parts
+        and "migrations" not in p.relative_to(ROOT / package).parts
+    ]
+
+
+@pytest.mark.parametrize("package", sorted(DOMAIN_RULES))
+def test_domain_dependency_rule(package):
+    assert (ROOT / package / "__init__.py").exists()
+    problems = []
+    for path in _production_files(package):
+        for line, module in _imports(path):
+            reason = _domain_violation(package, module)
+            if reason:
+                problems.append(f"{path.relative_to(ROOT)}:{line}: import {module}: {reason}")
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize(
+    "package, module, allowed",
+    [
+        ("core", "structures.choices", True),
+        ("core", "api.viewsets", False),
+        ("core", "ingestion.tasks", False),
+        ("core", "parsers.registry", False),
+        ("core", "parsers_sicro.analytic", False),
+        ("api", "core.models", True),
+        ("api", "ingestion.tasks", False),
+        ("api", "parsers.readers", False),
+        ("ingestion", "core.models", True),
+        ("ingestion", "parsers.registry", True),
+        ("ingestion", "structures.records", True),
+        ("ingestion", "parsers_sicro.rules", False),
+        ("ingestion", "api.serializers", False),
+    ],
+)
+def test_domain_rules(package, module, allowed):
+    assert (_domain_violation(package, module) is None) is allowed
+

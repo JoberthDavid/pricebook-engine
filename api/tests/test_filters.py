@@ -25,7 +25,7 @@ from core.usefuls.choices import (
     CUSTO,
 )
 
-from core.api.filters import (
+from api.filters import (
     SourceFileFilter,
     GenericItemFilter,
     GenericDescriptionFilter,

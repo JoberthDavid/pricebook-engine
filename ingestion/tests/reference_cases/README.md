@@ -5,7 +5,7 @@ Fase 0 de [`docs/arquitetura-parser.md`](../../../docs/arquitetura-parser.md) (s
 ## Estrutura de um caso
 
 ```
-core/tests/reference_cases/go-2023-01-onerado/
+ingestion/tests/reference_cases/go-2023-01-onerado/
 ├── manifest.json       # planilhas e ordem de processamento
 ├── expected.json.gz    # instantâneo do banco gravado com o código atual
 └── *.xlsx              # planilhas (opcional, ver abaixo)

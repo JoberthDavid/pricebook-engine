@@ -29,7 +29,10 @@ def save_status_file( selected_object: SourceFile ) -> bool:
     except:
         return False
 
-@shared_task
+# O nome é fixado no nome antigo (antes da separação em apps), para que
+# mensagens já na fila do Redis durante um deploy continuem sendo
+# reconhecidas pelo worker.
+@shared_task(name="core.tasks.process_file_in_background")
 def process_file_in_background( id: int ) -> bool:
 
     selected_object = SourceFile.objects.get(id=id)

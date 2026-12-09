@@ -64,10 +64,12 @@ INSTALLED_APPS = [
     'structures',
     'parsers',
     'core',
+    'api',
+    'ingestion',
 ]
 
 MIDDLEWARE = [
-    'core.middleware.RequestDebugMiddleware',
+    'scraper.middleware.RequestDebugMiddleware',
     
     'django.middleware.security.SecurityMiddleware',
 
