@@ -9,9 +9,7 @@ from django import forms
 
 from structures.choices import METHODOLOGY, SICRO, UF
 
-# A lista UF dos models tem o rótulo do Acre trocado ('AMAZONAS'); corrigir
-# lá exigiria migration. No formulário, o rótulo certo.
-UF_CHOICES = [(code, "ACRE" if code == "AC" else label) for code, label in UF]
+UF_CHOICES = UF
 
 _MONTH = re.compile(r"^\s*(?:(\d{4})-(\d{1,2})|(\d{1,2})/(\d{4}))\s*$")
 

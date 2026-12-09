@@ -6,9 +6,9 @@ Movido de `core/usefuls/choices.py`, que agora reexporta tudo daqui.
 As constantes e as listas de opções (`UF`, `FILE`, `METHODOLOGY`…) são
 as mesmas, valor por valor e rótulo por rótulo, porque os models e as
 migrations dependem delas. Mudar um rótulo aqui faz o Django pedir uma
-migration nova, e a modelagem do banco está fora do escopo da
-refatoração. Por isso o rótulo de `ACRE` continua 'AMAZONAS', como no
-original.
+migration nova. A única diferença em relação ao original é o rótulo de
+`ACRE`, que lá era 'AMAZONAS' (migration 0005; o valor gravado, 'AC',
+não muda).
 
 Alguns valores se repetem entre conjuntos diferentes: `SICRO` e
 `SANTA_CATARINA` valem 'SC', `MATERIAL` e `MARANHAO` valem 'MA'. As
@@ -73,7 +73,7 @@ SERGIPE = 'SE'
 TOCANTINS = 'TO'
 
 UF = [
-    (ACRE, 'AMAZONAS'),
+    (ACRE, 'ACRE'),
     (ALAGOAS, 'ALAGOAS'),
     (AMAPA, 'AMAPÁ'),
     (AMAZONAS, 'AMAZONAS'),

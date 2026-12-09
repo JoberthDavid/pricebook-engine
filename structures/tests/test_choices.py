@@ -70,8 +70,9 @@ def test_choice_values_and_labels_are_unchanged():
     ]
     assert choices.MONETARY == [("CT", "CUSTO"), ("PC", "PREÇO"), ("PR", "PRODUTIVO"), ("IM", "IMPRODUTIVO")]
     assert [value for value, _ in choices.INPUT_GROUP] == ["EQ", "MO", "MA", "AX", "TF", "LN", "RP", "PV", "FO"]
-    # Rótulo herdado do original. Corrigir exige migration.
-    assert choices.UF[0] == ("AC", "AMAZONAS")
+    # O original rotulava o Acre como 'AMAZONAS'; corrigido na migration 0005.
+    assert choices.UF[0] == ("AC", "ACRE")
+    assert [label for _, label in choices.UF].count("AMAZONAS") == 1
     assert len(choices.UF) == 27
     assert len(choices.COMPOSITION_GROUP) == 44
 
