@@ -10,4 +10,7 @@ Sintéticos publicados pelo DNIT só em PDF, renomeados:
 | EQ.pdf | Sintético de equipamentos (ON) | 364 |
 
 O analítico de composições (6.060 páginas, 47 MB) fica fora do repositório.
-Usado por `parsers_sicro/tests/test_pdf_synthetic.py`.
+`AN-amostra.pdf` traz 5 páginas dele (1, 384, 2937, 3000 e 3591), escolhidas
+pelos casos de leitura (veja `parsers_sicro/tests/test_pdf_analytic.py`).
+
+Usado por `parsers_sicro/tests/test_pdf_synthetic.py` e `test_pdf_analytic.py`.

@@ -622,3 +622,41 @@ O formulário só cria `SourceFile` com os campos que já existem, sem mudar a m
 ### 13.5 Quando fazer
 
 A ordem e a trava (13.2) são independentes dos parsers. A identificação pelo conteúdo (13.4) depende do leitor da fase 2 e dos detectores das fases 3 e 4. Faz mais sentido fazer tudo junto da fase 5, quando o `tasks.py` passa a chamar o caminho novo, para mexer nele uma vez só.
+
+## 14. SICRO em PDF
+
+Em alguns anos o DNIT só publicou os relatórios do SICRO em PDF. Eles têm o
+mesmo conteúdo do xlsx, com outra disposição, e geram os mesmos registros.
+A modelagem não muda. A única mudança no banco é a migration
+`0002_sourcefile_accepts_pdf`, que só altera o validador de extensão do
+`SourceFile`.
+
+- O formato é detectado pelo conteúdo (`parsers.formats`), e o registro
+  de parsers usa a chave (metodologia, tipo, formato).
+- `parsers.readers.pdf` usa pdfplumber. Ele foi escolhido por ser simples
+  de manter, mesmo sendo mais lento: o analítico de DF 01/2017 (6.060
+  páginas) leva cerca de 6 minutos. O leitor devolve palavras com
+  posição, página a página.
+- `parsers_sicro.pdf_synthetic` lê SI, MA, MO e EQ, e
+  `parsers_sicro.pdf_analytic` lê o AN. As regras de leitura estão
+  descritas no docstring de cada módulo.
+- Os custos impressos não são lidos. O composition-engine recalcula os
+  custos das composições ingeridas e os confere.
+- Caso de teste: `ingestion/tests/reference_cases/df-2017-01` (os quatro
+  sintéticos e 5 páginas do analítico).
+
+### 14.1 Problemas do próprio PDF (DF 01/2017)
+
+Lidos os 6.060 blocos do analítico, 6.045 saem sem erro. Os que restam
+são defeitos do arquivo publicado, não da leitura:
+
+| Problema | Ocorrências | Efeito hoje |
+|---|---|---|
+| Quantidade em branco (o custo da linha está impresso) | 26 linhas em 15 composições | erro de leitura |
+| Linha de tempo fixo só com o código do item | 3 | erro de leitura |
+| Código de 6 dígitos (zero à esquerda perdido), por exemplo 407819 | 12 | aviso; lido como 0407819 |
+| Descrição truncada no sintético SI (o AN traz a descrição inteira) | 4 composições | a ingestão recusa: a descrição não está na data-base |
+| Insumo ausente dos sintéticos (M3511 em 36 linhas, 5931414 em 1) | 37 linhas | a ingestão recusa: o código não está na data-base |
+
+Como a ingestão é tudo ou nada, o analítico de DF 01/2017 é recusado
+enquanto a política para esses casos não for decidida.
