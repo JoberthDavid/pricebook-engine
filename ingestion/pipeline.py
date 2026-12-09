@@ -22,6 +22,7 @@ from core.models import SourceFile
 from ingestion import writers
 from parsers import registry
 from parsers.base import ParseContext
+from structures.graph import CompositionGraph
 from structures.result import ParseIssue, ParseResult
 
 logger = logging.getLogger(__name__)
@@ -47,13 +48,19 @@ class IngestReport:
     items: int = 0
     descriptions: int = 0
     monetary_values: int = 0
+    compositions: int = 0
+    inputs: int = 0
     warnings: tuple[ParseIssue, ...] = field(default_factory=tuple)
 
     def __str__(self) -> str:
-        return (
-            f"{self.source_file}: {self.items} itens, {self.descriptions} descrições, "
-            f"{self.monetary_values} valores monetários, {len(self.warnings)} aviso(s)"
-        )
+        if self.compositions:
+            counts = f"{self.compositions} composições, {self.inputs} insumos"
+        else:
+            counts = (
+                f"{self.items} itens, {self.descriptions} descrições, "
+                f"{self.monetary_values} valores monetários"
+            )
+        return f"{self.source_file}: {counts}, {len(self.warnings)} aviso(s)"
 
 
 def parse(content: bytes, source_file: SourceFile) -> ParseResult:
@@ -74,8 +81,7 @@ def ingest(result: ParseResult, source_file: SourceFile) -> IngestReport:
     if not result.ok:
         raise IngestionRefused(source_file, result.errors)
     if result.compositions:
-        # O analítico entra na fase 6.
-        raise NotImplementedError("a gravação de composições ainda não passa pelo caminho novo")
+        return _ingest_analytic(result, source_file)
 
     with transaction.atomic():
         counts = writers.write_synthetic(result, source_file)
@@ -87,6 +93,31 @@ def ingest(result: ParseResult, source_file: SourceFile) -> IngestReport:
         descriptions=counts.descriptions,
         monetary_values=counts.monetary_values,
         warnings=result.warnings,
+    )
+
+
+def _ingest_analytic(result: ParseResult, source_file: SourceFile) -> IngestReport:
+    lookups = writers.load_analytic_lookups(source_file)
+    missing = writers.missing_for_analytic(result, lookups)
+    if missing:
+        raise IngestionRefused(source_file, tuple(missing))
+
+    # Ciclo entre composições vira aviso, não recusa: o caminho antigo não
+    # verifica, e recusar mudaria quais arquivos são aceitos.
+    cycles = tuple(
+        ParseIssue.warning("ciclo entre composições: " + " → ".join(cycle))
+        for cycle in CompositionGraph(result.compositions).find_cycles()
+    )
+
+    with transaction.atomic():
+        counts = writers.write_analytic(result, source_file, lookups)
+
+    return IngestReport(
+        source_file=str(source_file),
+        type_file=result.type_file,
+        compositions=counts.compositions,
+        inputs=sum(counts.inputs.values()),
+        warnings=result.warnings + cycles,
     )
 
 

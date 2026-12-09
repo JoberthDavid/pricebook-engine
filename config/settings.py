@@ -205,12 +205,12 @@ STORAGES = {
 
 
 # Configuração do Celery
-# Caminho novo de processamento (docs/arquitetura-parser.md, fase 5).
-# Tipos de arquivo que passam pelos parsers novos; os demais seguem pelo
-# caminho antigo (pandas). Vazio volta tudo para o caminho antigo, sem
-# mudança de código: PRICEBOOK_NEW_PIPELINE=
+# Caminho novo de processamento (docs/arquitetura-parser.md, fases 5 e 6).
+# Tipos de arquivo que passam pelos parsers novos (por padrão, todos); os
+# demais seguem pelo caminho antigo (pandas). Vazio volta tudo para o
+# caminho antigo, sem mudança de código: PRICEBOOK_NEW_PIPELINE=
 PRICEBOOK_NEW_PIPELINE = frozenset(
-    config('PRICEBOOK_NEW_PIPELINE', default='SI,MA,MO,EQ', cast=Csv())
+    config('PRICEBOOK_NEW_PIPELINE', default='SI,MA,MO,EQ,AN', cast=Csv())
 )
 # Leitor de planilha dos parsers novos: calamine (padrão) ou openpyxl.
 PRICEBOOK_READER = config('PRICEBOOK_READER', default='calamine')

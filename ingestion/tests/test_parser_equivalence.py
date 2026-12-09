@@ -110,3 +110,130 @@ def test_sicro_parsers_are_registered_by_the_app():
 def test_context_defaults():
     context = ParseContext("SC", "SI", "DF", "ON", date(2023, 7, 1))
     assert context.reader == "calamine" and context.sheet_name is None
+
+
+# ----------------------------------------------------------------------
+# Analítico (fase 6)
+# ----------------------------------------------------------------------
+#
+# As duas passadas antigas (BasicDataCompositionPreparer e
+# AllocationPreparer) consultam o banco, então não dá para chamá-las sem
+# gravar. _old_analytic é uma cópia delas sobre o mesmo DataFrame do
+# pandas, trocando cada consulta ao banco pela própria chave (código,
+# descrição, unidade). O banco gravado pelos dois caminhos é comparado
+# pelo teste de referência; aqui, registro a registro.
+
+import re  # noqa: E402
+from io import BytesIO  # noqa: E402
+
+import pandas as pd  # noqa: E402
+
+from core.usefuls.choices import (  # noqa: E402
+    df_code,
+    df_description,
+    df_production,
+    df_productive_cost,
+    df_productive_use,
+    df_quantity,
+    df_unit,
+    df_unproductive_cost,
+    df_unproductive_use,
+)
+
+AN_FILES = [
+    (case, f)
+    for case in discover_cases()
+    for f in case.files
+    if f.type_file == "AN" and case.locate(f) is not None
+]
+
+
+def _old_analytic(content: bytes):
+    names = [
+        df_code, df_description, df_quantity, df_productive_use, df_unproductive_use,
+        df_productive_cost, df_unproductive_cost, df_production, df_unit,
+    ]  # fmt: skip
+    data_frame = pd.read_excel(BytesIO(content), names=names)
+    data_frame[df_production] = data_frame[df_production].fillna(0.0)
+
+    fic, production, unit, code, description = [], [], [], [], []
+    for _, row in data_frame.iterrows():
+        if row[df_code] == "SISTEMA DE CUSTOS REFERENCIAIS DE OBRAS - SICRO":
+            fic.append(row[df_production])
+        elif row[df_code] == "Custo Unitário de Referência":
+            production.append(row[df_production])
+            unit.append(row[df_unit])
+        elif row[df_production] == "Valores em reais (R$)":
+            code.append(row[df_code])
+            description.append(row[df_description])
+    compositions = [
+        (code[i], description[i], unit[i], fic[i], production[i], code[i][:2]) for i in range(len(code))
+    ]
+
+    inputs, composition = [], None
+    for _, row in data_frame.iterrows():
+        c, q, pu = row[df_code], row[df_quantity], row[df_productive_use]
+        uu, pc, uc, pr = row[df_unproductive_use], row[df_productive_cost], row[df_unproductive_cost], row[df_production]
+        text_unit = type(pu) is str
+        if pr == "Valores em reais (R$)":
+            composition = c
+        elif re.match(r"[EA]\d{4}", str(c)):
+            inputs.append((composition, "EQ", c, q, "h", pu, None))
+        elif re.match(r"[P]\d{4}", str(c)):
+            inputs.append((composition, "MO", c, q, pu, None, None))
+        elif re.match(r"[M]\d{4}", str(c)) and text_unit and not re.match(r"\d{7}", str(uu)) and not re.match(r"\d{7}", str(pr)):
+            inputs.append((composition, "MA", c, q, pu, None, None))
+        elif re.match(r"\d{7}", str(c)) and text_unit and not re.match(r"\d{7}", str(uu)) and not re.match(r"\d{7}", str(pr)):
+            inputs.append((composition, "AX", c, q, pu, None, None))
+        elif re.match(r"\d{7}", str(q)):
+            inputs.append((composition, "TF", q, pu, uu, None, c))
+        elif re.match(r"\d{7}", str(uu)) and re.match(r"\d{7}", str(pc)) and re.match(r"\d{7}", str(uc)):
+            inputs.append((composition, "LN", uu, q, pu, None, c))
+            inputs.append((composition, "RP", pc, q, pu, None, c))
+            inputs.append((composition, "PV", uc, q, pu, None, c))
+        elif re.match(r"\d{7}", str(pr)) and text_unit:
+            inputs.append((composition, "FO", pr, q, pu, None, c))
+    return compositions, inputs
+
+
+def _decimal(value):
+    return None if value is None else Decimal(repr(float(value)))
+
+
+@pytest.mark.parametrize("case, reference_file", AN_FILES, ids=[f"{c.name}/{f.file}" for c, f in AN_FILES])
+def test_analytic_parser_matches_old_preparation(case, reference_file):
+    content = case.locate(reference_file).read_bytes()
+    parser = registry.get("SC", "AN")
+    result = parser.parse(
+        content,
+        ParseContext("SC", "AN", reference_file.uf, reference_file.type_system, reference_file.data_base),
+    )
+    old_compositions, old_inputs = _old_analytic(content)
+
+    assert result.ok, [str(issue) for issue in result.errors[:10]]
+
+    new_compositions = [(c.code, c.description, c.unit, c.fic, c.production, c.group) for c in result.compositions]
+    expected = [(a, b, u, _decimal(f), _decimal(p), g) for a, b, u, f, p, g in old_compositions]
+    assert len(new_compositions) == len(expected)
+    differences = [f"{a!r} != {b!r}" for a, b in zip(expected, new_compositions) if a != b]
+    assert not differences, "\n".join(differences[:10])
+
+    new_inputs = [
+        (c.code, i.kind, i.code, i.quantity, i.unit, i.use, i.proprietary_code)
+        for c in result.compositions
+        for i in c.inputs
+    ]
+    expected_inputs = [
+        (comp, kind, str(code), _decimal(q), unit, _decimal(use) if use is not None else None, proprietary)
+        for comp, kind, code, q, unit, use, proprietary in old_inputs
+    ]
+    assert len(new_inputs) == len(expected_inputs)
+    differences = [f"{a!r} != {b!r}" for a, b in zip(expected_inputs, new_inputs) if a != b]
+    assert not differences, "\n".join(differences[:10])
+
+
+def test_analytic_parser_is_registered():
+    from parsers_sicro.analytic import SicroAnalyticParser
+
+    assert isinstance(registry.get("SC", "AN"), SicroAnalyticParser)
+

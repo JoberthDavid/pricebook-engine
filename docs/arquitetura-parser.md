@@ -429,6 +429,8 @@ Hoje o arquivo é percorrido duas vezes, com listas paralelas. A proposta é uma
 
 > **Atenção (D4):** no código atual, FIC, produção/unidade e código vêm de **três linhas diferentes** de cada bloco ("SISTEMA DE CUSTOS…", "Custo Unitário de Referência" e "Valores em reais (R$)"). Elas são guardadas em listas separadas e só se juntam pelo índice (`CompositionPreparer.get_bulk_create_list`), o que pressupõe que cada bloco tenha exatamente uma linha de cada tipo. A máquina de estados precisa definir explicitamente qual linha abre o bloco e reproduzir exatamente a associação atual. Este é o ponto de maior risco da migração e deve ser o primeiro coberto pelos testes de referência, conferindo a ordem dessas linhas em planilhas reais.
 
+> **D4 (resolvida na fase 6):** em DF 07/2023 cada bloco tem as três linhas, nesta ordem: título (FIC na coluna 7, vazia neste arquivo, então FIC 0, como o `fillna` antigo), "Custo Unitário de Referência" (produção e unidade) e "Valores em reais (R$)" (código e descrição). O parser associa as três ao próprio bloco e dá erro se um bloco não tiver exatamente uma linha de título e uma de custo unitário, em vez de deslocar FIC e produção para a composição seguinte. A primeira linha não vazia da planilha é descartada, como fazia o `read_excel` com `names=`.
+
 ### 6.4 Sintéticos (`synthetic.py`)
 
 Reaproveitam a lógica de detecção que já existe em `synthetic_validator.py` e `si_validator.py`:
@@ -452,7 +454,7 @@ ingestion/
 └── tasks.py           # escolhe o caminho por tipo de arquivo (PRICEBOOK_NEW_PIPELINE)
 ```
 
-> Implementado na fase 5 para os sintéticos. As consultas de apoio (unidades, itens e descrições) ficaram dentro de `writers.py`, uma por passo, e o relatório (`IngestReport`) em `pipeline.py`. A validação do grafo e as composições entram na fase 6.
+> Implementado na fase 5 para os sintéticos e na fase 6 para o analítico. As consultas de apoio (unidades, itens e descrições) ficaram dentro de `writers.py`, uma por passo, e o relatório (`IngestReport`) em `pipeline.py`. No analítico, códigos, descrições e unidades que a data-base não tem recusam o arquivo antes de gravar (o caminho antigo parava com `KeyError` no meio); ciclos entre composições viram aviso, porque o caminho antigo não os verifica e recusar mudaria quais arquivos são aceitos.
 
 ```python
 def ingest(result: ParseResult, source_file: SourceFile) -> IngestReport:
@@ -526,7 +528,7 @@ Os testes de `structures` e `parsers*` não precisam de banco e rodam em segundo
 | 3 | `parsers_sicro`: **SI** | **Concluída.** Leitura idêntica à preparação antiga nas 6.370 linhas do SI de DF 07/2023 (`ingestion/tests/test_parser_equivalence.py`). A gravação no banco é conferida pela referência na fase 5 |
 | 4 | `parsers_sicro`: **MA, MO, EQ** | **Concluída.** Leitura idêntica à preparação antiga nos 5 arquivos (MA, MO e EQ sem e com desoneração) de DF 07/2023. A gravação no banco é conferida pela referência na fase 5 |
 | 5 | `ingestion` ligado por tipo de arquivo, com flag (`PRICEBOOK_NEW_PIPELINE = {"SI", "MA", …}`) | **Concluída.** Padrão SI, MA, MO e EQ no caminho novo; referência de DF 07/2023 reproduzida pelo caminho antigo e pelo configurado |
-| 6 | `parsers_sicro`: **ANALÍTICO** (máquina de estados), com validação do grafo | Referência do AN reproduzida, inclusive FIC e produção (D4) |
+| 6 | `parsers_sicro`: **ANALÍTICO** (máquina de estados), com validação do grafo | **Concluída.** 6.370 composições e 61.128 insumos idênticos à leitura antiga; referência de DF 07/2023 reproduzida com todos os tipos pelo caminho novo |
 | 7 | Remoção do caminho antigo: `processing_file.py`, `data_structure.py`, validadores baseados em pandas | pandas, numpy, openpyxl\* e xlrd fora do `requirements.txt` |
 | 8 (opcional) | `tree.py`, `parsers_sinapi` | — |
 | 9a | Ordem de processamento por data-base (seção 13.2): tarefa `process_data_base`, trava, verificação no analítico, ação "Processar data-base" | **Concluída.** Analítico recusado sem os quatro sintéticos processados; ordem do caso `df-2023-07` testada |

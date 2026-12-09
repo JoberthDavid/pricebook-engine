@@ -9,6 +9,7 @@ parsers do SICRO. Python puro, exceto `apps.py`.
 
 def all_parsers() -> list:
     """Instâncias dos parsers do SICRO, na ordem em que são registrados."""
+    from parsers_sicro.analytic import SicroAnalyticParser
     from parsers_sicro.synthetic import (
         SicroCompositionsParser,
         SicroEquipmentParser,
@@ -21,4 +22,5 @@ def all_parsers() -> list:
         SicroMaterialsParser(),
         SicroWorkmenParser(),
         SicroEquipmentParser(),
+        SicroAnalyticParser(),
     ]

@@ -112,3 +112,35 @@ EQ = SyntheticLayout(
 )
 
 SYNTHETIC_LAYOUTS = (SI, MA, MO, EQ)
+
+
+# ----------------------------------------------------------------------
+# Analítico (AN)
+#
+# O caminho antigo lê o analítico com pandas (read_excel com names= de 9
+# colunas, o que descarta a primeira linha da planilha como cabeçalho) e
+# troca vazio por 0 na coluna de produção (índice 7). As posições abaixo
+# são as dessas 9 colunas.
+# ----------------------------------------------------------------------
+
+AN_CODE = 0  # df_code
+AN_DESCRIPTION = 1  # df_description
+AN_QUANTITY = 2  # df_quantity
+AN_PRODUCTIVE_USE = 3  # df_productive_use
+AN_UNPRODUCTIVE_USE = 4  # df_unproductive_use
+AN_PRODUCTIVE_COST = 5  # df_productive_cost
+AN_UNPRODUCTIVE_COST = 6  # df_unproductive_cost
+AN_PRODUCTION = 7  # df_production
+AN_UNIT = 8  # df_unit
+
+# Marcadores de cada bloco de composição, comparados sem strip, como no
+# caminho antigo (BasicDataCompositionPreparer):
+#   coluna 0 == AN_BANNER          → FIC na coluna 7
+#   coluna 0 == AN_UNIT_COST       → produção na coluna 7, unidade na 8
+#   coluna 7 == AN_VALUES          → código (0) e descrição (1) da composição
+AN_BANNER = "SISTEMA DE CUSTOS REFERENCIAIS DE OBRAS - SICRO"
+AN_UNIT_COST = "Custo Unitário de Referência"
+AN_VALUES = "Valores em reais (R$)"
+
+# Unidade gravada para todo equipamento usado numa composição.
+AN_EQUIPMENT_UNIT = "h"

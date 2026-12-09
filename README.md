@@ -15,7 +15,7 @@ Cada app cuida de um domínio:
 | `ingestion` | Entrada das planilhas: tarefa do Celery, admin do `SourceFile` e testes de referência |
 | `structures` | Estruturas de dados do parser, em Python puro |
 | `parsers` | Núcleo dos parsers: contrato, registro e leitores de planilha |
-| `parsers_sicro` | Parsers das planilhas do SICRO (hoje: os quatro sintéticos; o analítico entra na fase 6) |
+| `parsers_sicro` | Parsers e identificação das planilhas do SICRO: os quatro sintéticos e o analítico |
 | `config` | Projeto Django: settings, URLs raiz, Celery, WSGI/ASGI e middleware |
 
 As dependências entre os apps são verificadas por `tests/test_architecture.py`.

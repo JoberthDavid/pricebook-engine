@@ -203,10 +203,122 @@ def test_task_uses_old_path_for_types_out_of_the_setting(settings):
     new_path.assert_not_called()
 
 
-def test_default_setting_covers_the_synthetics():
+def test_default_setting_covers_every_type():
     from django.conf import settings
 
-    assert settings.PRICEBOOK_NEW_PIPELINE >= {"SI", "MA", "MO", "EQ"}
-    assert "AN" not in settings.PRICEBOOK_NEW_PIPELINE
+    assert settings.PRICEBOOK_NEW_PIPELINE == {"SI", "MA", "MO", "EQ", "AN"}
     assert settings.PRICEBOOK_READER == "calamine"
-    assert pipeline.uses_new_pipeline("SI") and not pipeline.uses_new_pipeline("AN")
+    assert pipeline.uses_new_pipeline("SI") and pipeline.uses_new_pipeline("AN")
+
+
+# ----------------------------------------------------------------------
+# Analítico (fase 6)
+# ----------------------------------------------------------------------
+
+N = None
+BANNER = "SISTEMA DE CUSTOS REFERENCIAIS DE OBRAS - SICRO"
+
+
+def analytic_rows(extra_material="M0798"):
+    return [
+        ["CGCIT", N, N, N, N, N, N, N, "DNIT"],
+        [BANNER, N, N, "Distrito Federal"],
+        ["Custo Unitário de Referência", N, N, "Julho/2023", N, N, "Produção da equipe ", 2, "m³"],
+        ["1000001", "Base de concreto", N, N, N, N, N, "Valores em reais (R$)"],
+        ["E9571", "Betoneira - linha do analítico", 1, 0.5, 0.5, 1.2, 0.4, N, 1.0],
+        ["P9821", "Pedreiro", 2, "h", N, 27.5638, N, N, 55.1276],
+        [extra_material, "Apoio de neoprene", 1, "dm³", N, 86.9343, N, N, 86.9343],
+        ["1107892", "Concreto", 0.25, "m³", N, 400, N, N, 100],
+        ["M0798", "Apoio - Caminhão", "5914655", 0.0032, "t", N, 32.08, N, 0.1027],
+        ["M0798", "Apoio - Caminhão", 0.0032, "tkm", "5914449", "5914464", "5914479"],
+    ]
+
+
+def small_data_base():
+    pipeline.process(
+        xlsx(
+            [
+                ["1000001", "Base de concreto", "m³", 500],
+                ["1107892", "Concreto", "m³", 400],
+                ["5914655", "Transporte tempo fixo", "t", 32.08],
+                ["5914449", "Transporte LN", "tkm", 1],
+                ["5914464", "Transporte RP", "tkm", 1],
+                ["5914479", "Transporte PV", "tkm", 1],
+            ]
+        ),
+        source_file("SI"),
+    )
+    pipeline.process(xlsx([["M0798", "Apoio de neoprene", "dm³", 86.9343]]), source_file("MA", "NA"))
+    pipeline.process(xlsx([["P9821", "Pedreiro", "h", 10, 1.5, 27.5638, 0]]), source_file("MO"))
+    pipeline.process(xlsx([["E9571", "Betoneira", 1, 2, 3, 4, 5, 6, 7, 1.2, 0.4]]), source_file("EQ"))
+    return source_file("AN")
+
+
+@pytest.mark.django_db
+def test_analytic_is_written_like_the_old_path():
+    from core.models import (
+        AuxiliaryActivityItem,
+        Composition,
+        EquipmentItem,
+        MaterialItem,
+        TransportItem,
+        WorkmanItem,
+    )
+
+    an = small_data_base()
+    report = pipeline.process(xlsx(analytic_rows()), an)
+
+    assert (report.compositions, report.inputs) == (1, 8)
+    composition = Composition.objects.get()
+    assert (composition.generic_item.code, composition.unit.unit, composition.fic, composition.production) == (
+        "1000001",
+        "m³",
+        Decimal(0),
+        Decimal(2),
+    )
+    assert (composition.composition_group, composition.generic_description.description) == ("10", "Base de concreto")
+    assert list(composition.source_files.all()) == [an]
+
+    equipment = EquipmentItem.objects.get()
+    assert (equipment.unit.unit, equipment.input_use, equipment.input_group) == ("h", Decimal("0.5"), "EQ")
+    # A descrição gravada é a do item na data-base, não o texto da linha do analítico.
+    assert equipment.generic_description.description == "Betoneira"
+    assert WorkmanItem.objects.get().input_quantity == Decimal(2)
+    assert MaterialItem.objects.get().unit.unit == "dm³"
+    assert AuxiliaryActivityItem.objects.get().generic_item.code == "1107892"
+    transports = sorted(
+        (t.input_group, t.generic_item.code, t.proprietary_item.code, t.unit.unit) for t in TransportItem.objects.all()
+    )
+    assert transports == [
+        ("LN", "5914449", "M0798", "tkm"),
+        ("PV", "5914479", "M0798", "tkm"),
+        ("RP", "5914464", "M0798", "tkm"),
+        ("TF", "5914655", "M0798", "t"),
+    ]
+    assert all(list(t.source_files.all()) == [an] for t in TransportItem.objects.all())
+
+    # Processar de novo não duplica nada.
+    pipeline.process(xlsx(analytic_rows()), an)
+    assert Composition.objects.count() == 1 and TransportItem.objects.count() == 4
+
+
+@pytest.mark.django_db
+def test_analytic_with_unknown_code_is_refused_and_nothing_is_written():
+    from core.models import Composition, MaterialItem
+
+    an = small_data_base()
+    with pytest.raises(pipeline.IngestionRefused) as refused:
+        pipeline.process(xlsx(analytic_rows(extra_material="M9999")), an)
+
+    (issue,) = refused.value.issues
+    assert "insumo M9999 (MA) não existe na data-base" in issue.message
+    assert issue.origin.row == 7
+    assert Composition.objects.count() == MaterialItem.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_analytic_without_synthetics_is_refused():
+    with pytest.raises(pipeline.IngestionRefused) as refused:
+        pipeline.process(xlsx(analytic_rows()), source_file("AN"))
+    messages = [issue.message for issue in refused.value.issues]
+    assert any("não está no sintético de composições da data-base" in m for m in messages)
