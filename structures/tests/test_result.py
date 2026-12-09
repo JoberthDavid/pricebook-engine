@@ -57,3 +57,16 @@ def test_builder_produces_immutable_result():
 
     with pytest.raises(FrozenInstanceError):
         result.items[0].code = "M9999"
+
+
+def test_attribute_sets_subject_only_on_new_issues_without_one():
+    from structures.result import ResultBuilder
+
+    builder = ResultBuilder("SC", "MA")
+    builder.error("antes")
+    since = len(builder.issues)
+    builder.error("valor inválido")
+    builder.issues.append(ParseIssue.error("já tem", subject="M0002"))
+    builder.attribute(since, "M0001")
+
+    assert [issue.subject for issue in builder.build().issues] == [None, "M0001", "M0002"]

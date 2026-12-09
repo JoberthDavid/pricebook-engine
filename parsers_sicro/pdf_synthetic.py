@@ -152,6 +152,7 @@ class SicroSyntheticPdfParser:
         count = len(spec.values)
         if len(words) < count + (1 if spec.has_unit else 0) + 1:
             builder.error(f"{spec.noun} {code}: linha com colunas faltando: {line.text!r}", origin=origin)
+            builder.attribute(errors_before, code)
             return _Row(code, [], None, [], origin, valid=False)
 
         value_words, words = words[-count:], words[:-count]
@@ -178,6 +179,7 @@ class SicroSyntheticPdfParser:
         if not description:
             builder.error(f"{spec.noun} {code}: descrição vazia", origin=origin, column="descrição")
 
+        builder.attribute(errors_before, code)
         return _Row(code, [description], unit, values, origin, valid=len(builder.issues) == errors_before)
 
 

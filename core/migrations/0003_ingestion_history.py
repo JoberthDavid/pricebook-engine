@@ -1,0 +1,112 @@
+"""
+Histórico de processamento: IngestionRun (um por processamento de um
+arquivo) e IngestionIssue (um por problema). Tabelas novas; as tabelas
+existentes não mudam.
+"""
+
+import django.db.models.deletion
+from django.db import migrations, models
+
+
+class Migration(migrations.Migration):
+
+    dependencies = [
+        ("core", "0002_sourcefile_accepts_pdf"),
+    ]
+
+    operations = [
+        migrations.CreateModel(
+            name="IngestionRun",
+            fields=[
+                ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
+                ("started_at", models.DateTimeField(auto_now_add=True, verbose_name="Início")),
+                ("finished_at", models.DateTimeField(blank=True, null=True, verbose_name="Fim")),
+                (
+                    "outcome",
+                    models.CharField(
+                        choices=[
+                            ("OK", "Gravado"),
+                            ("PA", "Gravado com composições ignoradas"),
+                            ("RE", "Recusado"),
+                            ("FA", "Falha inesperada"),
+                            ("AN", "Em andamento"),
+                        ],
+                        default="AN",
+                        max_length=2,
+                        verbose_name="Resultado",
+                    ),
+                ),
+                ("summary", models.TextField(blank=True, default="", verbose_name="Resumo")),
+                ("items", models.IntegerField(default=0, verbose_name="Itens")),
+                ("monetary_values", models.IntegerField(default=0, verbose_name="Valores monetários")),
+                ("compositions", models.IntegerField(default=0, verbose_name="Composições gravadas")),
+                ("inputs", models.IntegerField(default=0, verbose_name="Insumos gravados")),
+                ("skipped_compositions", models.IntegerField(default=0, verbose_name="Composições ignoradas")),
+                ("errors", models.IntegerField(default=0, verbose_name="Erros")),
+                ("warnings", models.IntegerField(default=0, verbose_name="Avisos")),
+                (
+                    "source_file",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="ingestion_runs",
+                        to="core.sourcefile",
+                        verbose_name="Arquivo de origem",
+                    ),
+                ),
+            ],
+            options={
+                "verbose_name": "Processamento",
+                "verbose_name_plural": "Processamentos",
+                "ordering": ["-pk"],
+            },
+        ),
+        migrations.CreateModel(
+            name="IngestionIssue",
+            fields=[
+                ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
+                (
+                    "action",
+                    models.CharField(
+                        choices=[("RE", "Recusou o arquivo"), ("IG", "Composição ignorada"), ("AV", "Aviso")],
+                        max_length=2,
+                        verbose_name="Efeito",
+                    ),
+                ),
+                (
+                    "item_kind",
+                    models.CharField(
+                        choices=[
+                            ("CO", "Composição"),
+                            ("MA", "Material"),
+                            ("MO", "Mão de obra"),
+                            ("EQ", "Equipamento"),
+                            ("AR", "Arquivo"),
+                        ],
+                        max_length=2,
+                        verbose_name="Tipo de item",
+                    ),
+                ),
+                ("code", models.CharField(blank=True, db_index=True, default="", max_length=20, verbose_name="Código")),
+                (
+                    "related_code",
+                    models.CharField(blank=True, db_index=True, default="", max_length=20, verbose_name="Código citado"),
+                ),
+                ("location", models.CharField(blank=True, default="", max_length=100, verbose_name="Local no arquivo")),
+                ("message", models.TextField(verbose_name="Problema")),
+                (
+                    "run",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="issues",
+                        to="core.ingestionrun",
+                        verbose_name="Processamento",
+                    ),
+                ),
+            ],
+            options={
+                "verbose_name": "Problema de processamento",
+                "verbose_name_plural": "Problemas de processamento",
+                "ordering": ["run", "pk"],
+            },
+        ),
+    ]

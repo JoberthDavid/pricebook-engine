@@ -166,6 +166,7 @@ class SicroSyntheticParser:
         }
 
         if len(builder.issues) > errors_before:
+            builder.attribute(errors_before, code)
             return
 
         builder.items.append(ItemRecord(code, description, unit, origin))

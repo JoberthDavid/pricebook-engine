@@ -3,7 +3,8 @@ Tarefas do Celery: processamento de um arquivo e de uma data-base inteira.
 
 Cada arquivo é lido do S3 e passa pelo parser registrado para a
 metodologia e o tipo (ingestion.pipeline). Arquivo com erro não grava
-nada e o status continua False; os erros vão para o log.
+nada e o status continua False; os erros vão para o log e para o
+histórico de processamento no banco (ingestion.history).
 """
 
 from datetime import date
@@ -43,11 +44,9 @@ def process_file_in_background(id: int) -> bool:
     if selected_object.type_file == ANALITICO:
         missing = ordering.missing_synthetics(selected_object)
         if missing:
-            logger.error(
-                "%s: analítico recusado; faltam os sintéticos processados da data-base: %s",
-                selected_object,
-                ", ".join(missing),
-            )
+            message = "analítico recusado; faltam os sintéticos processados da data-base: " + ", ".join(missing)
+            logger.error("%s: %s", selected_object, message)
+            pipeline.refuse_without_parsing(selected_object, message)
             return False
 
     s3 = boto3.client(

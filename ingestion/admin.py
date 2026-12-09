@@ -16,15 +16,41 @@ from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils.translation import ngettext
 
-from core.models import SourceFile
+from django.utils.html import format_html
+
+from core.models import IngestionRun, SourceFile
 from ingestion import upload
 from ingestion.forms import DataBaseUploadForm
 from ingestion.tasks import process_data_base, process_file_in_background
 
 
+class IngestionRunInline(admin.TabularInline):
+    """Histórico de processamento do arquivo (somente leitura)."""
+
+    model = IngestionRun
+    extra = 0
+    can_delete = False
+    show_change_link = True
+    fields = ['started_at', 'finished_at', 'outcome', 'summary', 'problemas']
+    readonly_fields = fields
+    verbose_name_plural = 'Histórico de processamento'
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description='Problemas')
+    def problemas(self, obj):
+        total = obj.errors + obj.warnings
+        if not total:
+            return '-'
+        url = reverse('admin:core_ingestionissue_changelist') + f'?run__id__exact={obj.pk}'
+        return format_html('<a href="{}">{} problema(s)</a>', url, total)
+
+
 class SourceFileAdmin(admin.ModelAdmin):
 
-    list_display = [ str, 'status']
+    list_display = [ str, 'status', 'last_ingestion']
+    inlines = [IngestionRunInline]
     order_by = 'data_base'
     date_hierarchy = 'data_base'
     actions = ['process_data_bases', 'process_file',]
@@ -81,6 +107,14 @@ class SourceFileAdmin(admin.ModelAdmin):
             "plan": plan,
         }
         return TemplateResponse(request, "admin/core/sourcefile/upload_data_base.html", context)
+
+    @admin.display(description='Último processamento')
+    def last_ingestion(self, obj: SourceFile):
+        run = obj.ingestion_runs.order_by('-pk').first()
+        if run is None:
+            return '-'
+        url = reverse('admin:core_ingestionrun_change', args=[run.pk])
+        return format_html('<a href="{}">{}: {}</a>', url, run.get_outcome_display(), run.summary[:120])
 
     def select_object(self, queryset: QuerySet) -> SourceFile:
         return queryset.filter(status=False).first()

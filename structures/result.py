@@ -9,7 +9,7 @@ todos os problemas do arquivo. Exceção fica para falha de leitura
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -31,18 +31,23 @@ class ParseIssue:
     message: str
     origin: SourceRef | None = None
     column: str | None = None
+    subject: str | None = None  # código do item a que o problema se refere, quando conhecido
 
     def __post_init__(self) -> None:
         if self.severity not in _SEVERITIES:
             raise ValueError(f"severidade inválida: {self.severity!r}")
 
     @classmethod
-    def error(cls, message: str, *, origin: SourceRef | None = None, column: str | None = None) -> ParseIssue:
-        return cls(ERROR, message, origin, column)
+    def error(
+        cls, message: str, *, origin: SourceRef | None = None, column: str | None = None, subject: str | None = None
+    ) -> ParseIssue:
+        return cls(ERROR, message, origin, column, subject)
 
     @classmethod
-    def warning(cls, message: str, *, origin: SourceRef | None = None, column: str | None = None) -> ParseIssue:
-        return cls(WARNING, message, origin, column)
+    def warning(
+        cls, message: str, *, origin: SourceRef | None = None, column: str | None = None, subject: str | None = None
+    ) -> ParseIssue:
+        return cls(WARNING, message, origin, column, subject)
 
     @property
     def is_error(self) -> bool:
@@ -102,6 +107,12 @@ class ResultBuilder:
 
     def warning(self, message: str, *, origin: SourceRef | None = None, column: str | None = None) -> None:
         self.issues.append(ParseIssue.warning(message, origin=origin, column=column))
+
+    def attribute(self, since: int, code: str) -> None:
+        """Atribui ao item `code` os problemas registrados a partir de `since` que ainda não têm item."""
+        for position in range(since, len(self.issues)):
+            if self.issues[position].subject is None:
+                self.issues[position] = replace(self.issues[position], subject=code)
 
     def build(self) -> ParseResult:
         return ParseResult(

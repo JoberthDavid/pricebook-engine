@@ -208,7 +208,9 @@ def _skip(block: list[_Line], builder: ResultBuilder, errors_before: int) -> Non
     for position in range(errors_before, len(builder.issues)):
         issue = builder.issues[position]
         if issue.is_error:
-            builder.issues[position] = ParseIssue.warning(f"{label}: {issue.message}", origin=issue.origin, column=issue.column)
+            builder.issues[position] = ParseIssue.warning(
+                f"{label}: {issue.message}", origin=issue.origin, column=issue.column, subject=code
+            )
 
 
 # ----------------------------------------------------------------------

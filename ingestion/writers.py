@@ -197,8 +197,8 @@ def missing_by_composition(result: ParseResult, lookups: AnalyticLookups) -> dic
     for composition in result.compositions:
         issues: list[ParseIssue] = []
 
-        def missing(message: str, origin: SourceRef | None, issues=issues) -> None:
-            issues.append(ParseIssue.error(message, origin=origin))
+        def missing(message: str, origin: SourceRef | None, issues=issues, code=composition.code) -> None:
+            issues.append(ParseIssue.error(message, origin=origin, subject=code))
 
         if composition.code not in lookups.composition_items:
             missing(f"composição {composition.code} não está no sintético de composições da data-base", composition.origin)

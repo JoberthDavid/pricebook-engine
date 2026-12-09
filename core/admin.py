@@ -1,6 +1,9 @@
 from typing import Any
 from django.contrib import admin
-from core.models import Unit, Composition, EquipmentItem, WorkmanItem, MaterialItem, AuxiliaryActivityItem, TransportItem, GenericItem, GenericDescription, MonetaryValue
+from django.db.models import Exists, OuterRef, Q
+from django.urls import reverse
+from django.utils.html import format_html, format_html_join
+from core.models import Unit, Composition, EquipmentItem, WorkmanItem, MaterialItem, AuxiliaryActivityItem, TransportItem, GenericItem, GenericDescription, MonetaryValue, IngestionRun, IngestionIssue
 
 
 from core.usefuls.choices import *
@@ -11,6 +14,64 @@ admin.site.index_title = "API custos"
 admin.site.site_title = "Administração"
 
 
+# ----------------------------------------------------------------------
+# Problemas de processamento: filtro "com problema" calculado a partir do
+# histórico (IngestionIssue), sem coluna nova nas tabelas do scraper.
+# ----------------------------------------------------------------------
+
+class IssuesFilter(admin.SimpleListFilter):
+    """Itens citados por algum problema no último processamento de cada arquivo."""
+
+    title = 'problemas no último processamento'
+    parameter_name = 'problemas'
+    code_path = 'code'
+
+    def lookups(self, request, model_admin):
+        return [('sim', 'Com problema'), ('nao', 'Sem problema')]
+
+    def issues(self):
+        code = OuterRef(self.code_path)
+        return IngestionIssue.current().filter(Q(code=code) | Q(related_code=code))
+
+    def queryset(self, request, queryset):
+        if self.value() not in ('sim', 'nao'):
+            return queryset
+        exists = Exists(self.issues())
+        return queryset.filter(exists if self.value() == 'sim' else ~exists)
+
+
+class CompositionIssuesFilter(IssuesFilter):
+    code_path = 'generic_item__code'
+
+
+class MonetaryValueIssuesFilter(IssuesFilter):
+    """Só os problemas da mesma data-base do valor."""
+
+    code_path = 'generic_item__code'
+
+    def issues(self):
+        return super().issues().filter(run__source_file__data_base=OuterRef('source_file__data_base'))
+
+
+def issues_link(code: str):
+    url = reverse('admin:core_ingestionissue_changelist') + f'?q={code}'
+    return format_html('<a href="{}">ver todos os problemas com {}</a>', url, code)
+
+
+def current_issues_list(code: str):
+    issues = (
+        IngestionIssue.current()
+        .filter(Q(code=code) | Q(related_code=code))
+        .select_related('run__source_file')[:20]
+    )
+    if not issues:
+        return 'nenhum no último processamento dos arquivos'
+    rows = format_html_join(
+        '', '<li>{} ({}): {}</li>', ((i.run.source_file, i.get_action_display(), i.message) for i in issues)
+    )
+    return format_html('<ul>{}</ul>{}', rows, issues_link(code))
+
+
 class UnitAdmin(admin.ModelAdmin):
 
     order_by = ['unit',]
@@ -19,8 +80,13 @@ class UnitAdmin(admin.ModelAdmin):
 class CompositionAdmin(admin.ModelAdmin):
 
     order_by = ['composition_group','source_files',]
-    list_filter = ['composition_group',]
+    list_filter = ['composition_group', CompositionIssuesFilter]
     search_fields = ['generic_item__code', 'generic_description__description']
+    readonly_fields = ['problemas']
+
+    @admin.display(description='Problemas de processamento')
+    def problemas(self, obj):
+        return current_issues_list(obj.generic_item.code) if obj.generic_item else '-'
 
 
 class EquipmentItemAdmin(admin.ModelAdmin):
@@ -58,7 +124,12 @@ class GenericItemAdmin(admin.ModelAdmin):
     order_by = 'code'
     list_display = [ 'code',]
     search_fields = ['code',]
-    list_filter = [ 'source_files', ]
+    list_filter = [ IssuesFilter, 'source_files', ]
+    readonly_fields = ['problemas']
+
+    @admin.display(description='Problemas de processamento')
+    def problemas(self, obj):
+        return current_issues_list(obj.code)
 
 
 class GenericDescriptionAdmin(admin.ModelAdmin):
@@ -74,9 +145,66 @@ class MonetaryValueAdmin(admin.ModelAdmin):
     order_by = 'generic_item'
     list_display = [ 'generic_item', 'monetary_value', 'unit','type_system']
     search_fields = [ 'generic_item__code',]
-    list_filter = [ 'type_system', 'classification', 'source_file', 'unit__dimensional']
+    list_filter = [ MonetaryValueIssuesFilter, 'type_system', 'classification', 'source_file', 'unit__dimensional']
 
 
+class LatestRunFilter(admin.SimpleListFilter):
+    title = 'processamento'
+    parameter_name = 'processamento'
+
+    def lookups(self, request, model_admin):
+        return [('ultimo', 'Só o último de cada arquivo')]
+
+    def queryset(self, request, queryset):
+        if self.value() == 'ultimo':
+            return queryset.filter(pk__in=IngestionIssue.current().values('pk'))
+        return queryset
+
+
+class ReadOnlyAdmin(admin.ModelAdmin):
+    """O histórico é escrito só pelo processamento; no admin, só consulta e exclusão."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+class IngestionIssueAdmin(ReadOnlyAdmin):
+
+    list_display = ['code', 'related_code', 'item_kind', 'action', 'arquivo', 'location', 'message']
+    list_filter = [
+        LatestRunFilter, 'action', 'item_kind', 'run__outcome',
+        'run__source_file__data_base', 'run__source_file__uf', 'run__source_file__type_file',
+    ]
+    search_fields = ['code', 'related_code', 'message']
+    list_select_related = ['run__source_file']
+    list_per_page = 200
+
+    @admin.display(description='Arquivo', ordering='run__source_file')
+    def arquivo(self, obj):
+        return obj.run.source_file
+
+
+class IngestionRunAdmin(ReadOnlyAdmin):
+
+    list_display = ['source_file', 'started_at', 'outcome', 'compositions', 'skipped_compositions', 'errors', 'warnings', 'problemas']
+    list_filter = ['outcome', 'source_file__data_base', 'source_file__uf', 'source_file__type_file']
+    search_fields = ['summary']
+    list_select_related = ['source_file']
+
+    @admin.display(description='Problemas')
+    def problemas(self, obj):
+        total = obj.errors + obj.warnings
+        if not total:
+            return '-'
+        url = reverse('admin:core_ingestionissue_changelist') + f'?run__id__exact={obj.pk}'
+        return format_html('<a href="{}">{} problema(s)</a>', url, total)
+
+
+admin.site.register(IngestionRun, IngestionRunAdmin)
+admin.site.register(IngestionIssue, IngestionIssueAdmin)
 admin.site.register(MonetaryValue, MonetaryValueAdmin)
 admin.site.register(GenericDescription, GenericDescriptionAdmin)
 admin.site.register(GenericItem, GenericItemAdmin)

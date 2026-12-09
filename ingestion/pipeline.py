@@ -17,8 +17,8 @@ from dataclasses import dataclass, field, replace
 
 from django.db import transaction
 
-from core.models import SourceFile
-from ingestion import writers
+from core.models import IngestionRun, SourceFile
+from ingestion import history, writers
 from parsers import formats, registry
 from parsers.base import ParseContext
 from structures.graph import CompositionGraph
@@ -111,7 +111,7 @@ def _ingest_analytic(result: ParseResult, source_file: SourceFile) -> IngestRepo
     if missing:
         # Pula as composições com referência ausente da data-base (PDF).
         skipped_warnings = tuple(
-            ParseIssue.warning(f"composição {code} ignorada: {issue.message}", origin=issue.origin)
+            ParseIssue.warning(f"composição {code} ignorada: {issue.message}", origin=issue.origin, subject=code)
             for code, issues in missing.items()
             for issue in issues
         )
@@ -141,7 +141,11 @@ def _ingest_analytic(result: ParseResult, source_file: SourceFile) -> IngestRepo
 
 
 def process(content: bytes, source_file: SourceFile) -> IngestReport:
-    """Lê, confere e grava. Registra no log o relatório ou os erros."""
+    """
+    Lê, confere e grava. Registra no log e no histórico do banco
+    (ingestion.history) o relatório ou os erros.
+    """
+    run = history.start(source_file)
     try:
         report = ingest(parse(content, source_file), source_file)
     except IngestionRefused as refused:
@@ -150,9 +154,38 @@ def process(content: bytes, source_file: SourceFile) -> IngestReport:
             logger.error("  %s", issue)
         if len(refused.issues) > LOGGED_ISSUES:
             logger.error("  ... mais %d erro(s)", len(refused.issues) - LOGGED_ISSUES)
+        history.finish(run, IngestionRun.RECUSADO, summary=str(refused), issues=refused.issues, refused=True)
+        raise
+    except Exception as error:
+        history.finish(
+            run,
+            IngestionRun.FALHA,
+            summary=f"{type(error).__name__}: {error}",
+            issues=(ParseIssue.error(f"falha inesperada: {type(error).__name__}: {error}"),),
+            refused=True,
+        )
         raise
     logger.info("%s", report)
     for issue in report.warnings[:LOGGED_ISSUES]:
         logger.warning("  %s", issue)
+    history.finish(
+        run,
+        IngestionRun.PARCIAL if report.skipped_compositions else IngestionRun.GRAVADO,
+        summary=str(report),
+        issues=report.warnings,
+        counts=dict(
+            items=report.items,
+            monetary_values=report.monetary_values,
+            compositions=report.compositions,
+            inputs=report.inputs,
+            skipped_compositions=report.skipped_compositions,
+        ),
+    )
     return report
 
+
+def refuse_without_parsing(source_file: SourceFile, message: str) -> None:
+    """Recusa registrada no histórico sem ler o arquivo (ex.: faltam os sintéticos)."""
+    run = history.start(source_file)
+    issue = ParseIssue.error(message)
+    history.finish(run, IngestionRun.RECUSADO, summary=f"{source_file}: {message}", issues=(issue,), refused=True)
