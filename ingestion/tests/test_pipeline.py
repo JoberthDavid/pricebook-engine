@@ -34,7 +34,6 @@ def source_file(type_file="SI", type_system="ON", name=None) -> SourceFile:
         type_system=type_system,
         type_file=type_file,
         data_base=DATA_BASE,
-        source_file=name or f"teste/{type_file}-{type_system}.xlsx",
     )
 
 

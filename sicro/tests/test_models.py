@@ -87,7 +87,6 @@ def create_source_file(
     return SourceFile.objects.create(
         methodology=methodology,
         data_base=data_base,
-        source_file=file_name,
         uf=uf,
         type_system=type_system,
         type_file=type_file,
