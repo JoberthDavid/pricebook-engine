@@ -12,8 +12,9 @@ import pytest
 from django.core.management import call_command
 from django.utils import timezone
 
-from core.models import IngestionRun, SourceFile
+from core.models import SourceFile
 from ingestion import jobs
+from ingestion.models import IngestionRun
 from ingestion.admin import SourceFileAdmin
 from ingestion.tests.test_ordering import DATA_BASE, make
 from ingestion.tests.test_pipeline import SI_ROWS, xlsx
@@ -276,7 +277,7 @@ def test_admin_cancel_only_queued(admin_client):
     IngestionRun.objects.filter(pk=running.pk).update(outcome="AN")
 
     admin_client.post(
-        reverse("admin:core_ingestionrun_changelist"),
+        reverse("admin:ingestion_ingestionrun_changelist"),
         {"action": "cancel_queued", "_selected_action": [queued.pk, running.pk]},
     )
 

@@ -15,7 +15,6 @@ from api.viewsets import (
     MonetaryValueViewSet,
     CompositionViewSet
 )
-from api.validations import CompositionValidationViewSet
 from api.optimized_viewsets import (
     CompositionActivityViewSet,
     EquipmentCalculationViewSet,
@@ -70,11 +69,6 @@ router.register(
     r'composicoes',
     CompositionViewSet,
     basename='Composition'
-    )
-router.register(
-    r'validacoes-composicoes',
-    CompositionValidationViewSet,
-    basename='CompositionValidation'
     )
 
 

@@ -52,8 +52,9 @@ from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 from rest_framework.response import Response
 
-from core.models import Composition, CompositionValidation, SourceFile
+from core.models import Composition, SourceFile
 from core.usefuls.choices import ANALITICO, SINTETICO
+from validations.models import CompositionValidation
 
 MAX_RESULTS = 20_000  # o maior analítico conhecido tem ~6.400 composições
 

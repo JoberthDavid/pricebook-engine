@@ -753,3 +753,27 @@ sistema.
 - `CompositionValidation`: ligada ao SI da UF e do sistema, de onde vem
   o custo de referência; uma validação por composição, mês, UF e
   sistema. A API recebe o id do SI.
+
+## 17. Models por app
+
+O `core` guarda só o catálogo do scraper. Os outros models ficam no app
+dono do domínio:
+
+| App | Models |
+|---|---|
+| `core` | `SourceFile`, `Unit`, `GenericItem`, `GenericDescription`, `MonetaryValue`, `Composition` e os insumos |
+| `ingestion` | `IngestionRun` (fila e histórico) e `IngestionIssue` |
+| `validations` | `CompositionValidation` |
+
+`structures`, `parsers` e `parsers_*` não têm models (não importam o
+Django), e `workers`, `api` e `config` não têm dados próprios.
+
+Como o pricebook-engine ainda não estava em produção, as migrations foram
+refeitas: o `core` ficou com `0001` (a do scraper), `0002` (PDF) e `0003`
+(SourceFile enxuto e restrições por UF), e o `ingestion` e o
+`validations` ganharam a sua `0001`. Um banco criado antes disso precisa
+ser recriado.
+
+O `core` não depende de nenhum outro app. Filtros e campos que outros
+apps mostram nas telas do catálogo (problemas de processamento,
+validação das composições) entram por `core.admin_extensions`.

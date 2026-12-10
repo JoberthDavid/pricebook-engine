@@ -8,7 +8,8 @@ from decimal import Decimal
 import pytest
 from rest_framework.test import APIClient
 
-from core.models import Composition, CompositionValidation, GenericItem, SourceFile, Unit
+from core.models import Composition, GenericItem, SourceFile, Unit
+from validations.models import CompositionValidation
 
 URL = "/validacoes-composicoes/"
 TOKEN = "segredo-de-teste"
@@ -197,7 +198,7 @@ def test_admin_filter_by_validation(admin_client, engine, analytic, settings):
     assert codes("DI") == ["0307732"]
     assert codes("VA") == []
     assert codes("nenhuma") == ["0307731"]
-    assert admin_client.get(reverse("admin:core_compositionvalidation_changelist")).status_code == 200
+    assert admin_client.get(reverse("admin:validations_compositionvalidation_changelist")).status_code == 200
     composition = Composition.objects.get(generic_item__code="0307732")
     page = admin_client.get(reverse("admin:core_composition_change", args=[composition.pk]))
     assert page.status_code == 200 and "Validações pelo composition-engine" in page.content.decode()

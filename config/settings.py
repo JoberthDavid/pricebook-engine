@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     'api',
     'workers',
     'ingestion',
+    'validations',
 ]
 
 MIDDLEWARE = [

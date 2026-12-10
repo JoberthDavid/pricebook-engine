@@ -10,10 +10,11 @@ Cada app cuida de um domínio:
 
 | App | Conteúdo |
 |---|---|
-| `core` | Models e migrations. Até a fase 7, também o caminho antigo de processamento (`core/usefuls`) |
+| `core` | O catálogo do scraper: models e migrations de arquivos de origem, itens, descrições, valores, composições e insumos. Não depende de nenhum outro app |
 | `api` | API REST de consulta: viewsets, serializers, filtros e rotas |
-| `ingestion` | Entrada das planilhas: fila de processamento, gravação, histórico, admin do `SourceFile` e testes de referência |
+| `ingestion` | Entrada das planilhas: fila e histórico de processamento (models próprios), gravação, admin do `SourceFile` e testes de referência |
 | `workers` | Execução em segundo plano, independente do negócio: registro de filas, backend trocável (hoje polling) e o comando `run_worker` |
+| `validations` | Validação das composições pelo composition-engine: model, endpoint `/validacoes-composicoes/` (com token) e admin |
 | `structures` | Estruturas de dados do parser, em Python puro |
 | `parsers` | Núcleo dos parsers: contrato, registro e leitores de planilha |
 | `parsers_sicro` | Parsers e identificação das planilhas do SICRO: os quatro sintéticos e o analítico |
@@ -67,10 +68,10 @@ Em produção (Railway), os processos estão no `Procfile`. O processo `web` apl
 
 ## Migrations
 
-As migrations ficam versionadas em `core/migrations`. Ao alterar `core/models.py`, gere a migration e faça commit dela junto com a mudança:
+Cada app com models tem as suas migrations versionadas (`core/migrations`, `ingestion/migrations`, `validations/migrations`). Ao alterar um `models.py`, gere a migration e faça commit dela junto com a mudança:
 
 ```bash
-python manage.py makemigrations core
+python manage.py makemigrations
 ```
 
 O CI falha se algum modelo tiver mudança sem migration.

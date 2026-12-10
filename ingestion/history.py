@@ -16,7 +16,8 @@ from collections.abc import Iterable
 
 from django.utils import timezone
 
-from core.models import IngestionIssue, IngestionRun, SourceFile
+from core.models import SourceFile
+from ingestion.models import IngestionIssue, IngestionRun
 from structures.result import ParseIssue
 
 # Primeiro código citado na mensagem: o item do problema. O segundo, se

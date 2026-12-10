@@ -163,12 +163,18 @@ def test_relative_imports_are_resolved(tmp_path, monkeypatch):
 #   (`import workers`), nunca um backend (`workers.backends.*`).
 # - workers (execução em segundo plano): não conhece o negócio; não
 #   depende de nenhum app do projeto. Os apps se registram nele.
+# - validations (validação das composições pelo composition-engine):
+#   depende só do catálogo (core); nenhum outro app depende dele.
+#
+# O core é o catálogo do scraper: não depende de nenhum outro app. Quem
+# mostra informação própria nas telas dele usa core.admin_extensions.
 
 DOMAIN_RULES: dict[str, set[str]] = {
-    "core": {"api", "ingestion", "parsers", "workers"},
-    "api": {"ingestion", "parsers", "workers"},
-    "ingestion": {"api"},
-    "workers": {"core", "api", "ingestion", "parsers", "structures"},
+    "core": {"api", "ingestion", "parsers", "workers", "validations"},
+    "api": {"ingestion", "parsers", "workers", "validations"},
+    "ingestion": {"api", "validations"},
+    "workers": {"core", "api", "ingestion", "parsers", "structures", "validations"},
+    "validations": {"api", "ingestion", "parsers", "workers"},
 }
 
 # Módulos internos de um app que os outros não podem importar.
@@ -229,6 +235,12 @@ def test_domain_dependency_rule(package):
         ("workers", "ingestion.jobs", False),
         ("workers", "core.models", False),
         ("core", "workers", False),
+        ("core", "ingestion.models", False),
+        ("core", "validations.models", False),
+        ("validations", "core.models", True),
+        ("validations", "ingestion.models", False),
+        ("ingestion", "validations.models", False),
+        ("api", "validations.api", False),
     ],
 )
 def test_domain_rules(package, module, allowed):

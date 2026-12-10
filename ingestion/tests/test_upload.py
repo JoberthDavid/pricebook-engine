@@ -15,7 +15,7 @@ from django.urls import reverse
 from django.utils.datastructures import MultiValueDict
 
 from core.models import SourceFile
-from core.models import IngestionRun
+from ingestion.models import IngestionRun
 from ingestion import upload
 from ingestion.forms import UF_CHOICES, DataBaseUploadForm
 from ingestion.reference.cases import discover_cases

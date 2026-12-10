@@ -1,17 +1,16 @@
-"""
-Histórico de processamento: IngestionRun (um por processamento de um
-arquivo) e IngestionIssue (um por problema). Tabelas novas; as tabelas
-existentes não mudam.
-"""
+"""Fila e histórico de processamento (IngestionRun e IngestionIssue)."""
 
 import django.db.models.deletion
+import django.utils.timezone
 from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
 
+    initial = True
+
     dependencies = [
-        ("core", "0002_sourcefile_accepts_pdf"),
+        ("core", "0003_sourcefile_refactor"),
     ]
 
     operations = [
@@ -19,18 +18,22 @@ class Migration(migrations.Migration):
             name="IngestionRun",
             fields=[
                 ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
-                ("started_at", models.DateTimeField(auto_now_add=True, verbose_name="Início")),
+                ("queued_at", models.DateTimeField(default=django.utils.timezone.now, verbose_name="Entrada na fila")),
+                ("started_at", models.DateTimeField(blank=True, null=True, verbose_name="Início")),
                 ("finished_at", models.DateTimeField(blank=True, null=True, verbose_name="Fim")),
                 (
                     "outcome",
                     models.CharField(
                         choices=[
+                            ("NF", "Na fila"),
+                            ("AN", "Em andamento"),
                             ("OK", "Gravado"),
                             ("PA", "Gravado com composições ignoradas"),
                             ("RE", "Recusado"),
                             ("FA", "Falha inesperada"),
-                            ("AN", "Em andamento"),
+                            ("CA", "Cancelado"),
                         ],
+                        db_index=True,
                         default="AN",
                         max_length=2,
                         verbose_name="Resultado",
@@ -98,7 +101,7 @@ class Migration(migrations.Migration):
                     models.ForeignKey(
                         on_delete=django.db.models.deletion.CASCADE,
                         related_name="issues",
-                        to="core.ingestionrun",
+                        to="ingestion.ingestionrun",
                         verbose_name="Processamento",
                     ),
                 ),

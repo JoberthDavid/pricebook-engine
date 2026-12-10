@@ -42,8 +42,9 @@ from django.db import transaction
 from django.utils import timezone
 
 import workers
-from core.models import IngestionRun, SourceFile
+from core.models import SourceFile
 from ingestion import history, ordering, pipeline
+from ingestion.models import IngestionRun
 from structures.choices import ANALITICO
 from structures.result import ParseIssue
 

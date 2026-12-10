@@ -11,7 +11,8 @@ from unittest import mock
 import pytest
 from django.urls import reverse
 
-from core.models import GenericItem, IngestionIssue, IngestionRun
+from core.models import GenericItem
+from ingestion.models import IngestionIssue, IngestionRun
 from ingestion import pipeline
 from ingestion.tests.test_pipeline import (
     SI_ROWS,
@@ -113,8 +114,8 @@ def test_admin_filters_items_with_problems(admin_client, settings):
     page = admin_client.get(reverse("admin:core_genericitem_change", args=[item.pk]))
     assert "composição 0307731 ignorada: teste" in page.content.decode()
 
-    for name in ("ingestionissue", "ingestionrun", "sourcefile"):
-        assert admin_client.get(reverse(f"admin:core_{name}_changelist")).status_code == 200
+    for name in ("ingestion_ingestionissue", "ingestion_ingestionrun", "core_sourcefile"):
+        assert admin_client.get(reverse(f"admin:{name}_changelist")).status_code == 200
     assert admin_client.get(reverse("admin:core_sourcefile_change", args=[sf.pk])).status_code == 200
-    issues = admin_client.get(reverse("admin:core_ingestionissue_changelist"), {"run__id__exact": run.pk})
+    issues = admin_client.get(reverse("admin:ingestion_ingestionissue_changelist"), {"run__id__exact": run.pk})
     assert issues.status_code == 200 and len(issues.context["cl"].result_list) == 1
