@@ -255,6 +255,13 @@ class MonetaryValueFilter(django_filters.FilterSet):
         lookup_expr="in",
     )
 
+    # Os preços mudam por UF: sem este filtro, a consulta de um código numa
+    # data-base traz os valores de todas as UFs ingeridas.
+    source_file_uf = django_filters.CharFilter(
+        field_name="source_file__uf",
+        lookup_expr="exact",
+    )
+
     type_system = django_filters.CharFilter(
         field_name="type_system",
         lookup_expr="startswith",
@@ -360,6 +367,7 @@ class MonetaryValueFilter(django_filters.FilterSet):
         fields = [
             "source_file",
             "source_file__in",
+            "source_file_uf",
             "type_system",
             "type_system__exact",
             "type_system__in",

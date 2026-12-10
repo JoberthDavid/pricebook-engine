@@ -11,6 +11,7 @@ se registram aqui, no admin.py de cada um:
     admin_extensions.add_list_filter(Composition, MeuFiltro)
     admin_extensions.add_inline(Composition, MeuInline)
     admin_extensions.add_readonly_field(Composition, minha_funcao)
+    admin_extensions.add_action(SourceFile, minha_acao)   # decorada com @admin.action
 
 Os admins do core (ExtensibleAdmin) somam esses itens aos seus na hora
 de montar cada tela.
@@ -25,6 +26,7 @@ from django.contrib import admin
 _list_filters: dict[type, list] = defaultdict(list)
 _inlines: dict[type, list] = defaultdict(list)
 _readonly_fields: dict[type, list] = defaultdict(list)
+_actions: dict[type, list] = defaultdict(list)
 
 
 def _add(registry: dict, model: type, item) -> None:
@@ -45,8 +47,22 @@ def add_readonly_field(model: type, field) -> None:
     _add(_readonly_fields, model, field)
 
 
+def add_action(model: type, action) -> None:
+    """`action`: função (modeladmin, request, queryset), decorada com @admin.action."""
+    _add(_actions, model, action)
+
+
 class ExtensibleAdmin(admin.ModelAdmin):
-    """ModelAdmin do catálogo que aceita filtros, inlines e campos de outros apps."""
+    """ModelAdmin do catálogo que aceita filtros, inlines, campos e ações de outros apps."""
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        if self.actions is None or "_popup" in request.GET:  # o admin esconde as ações nesses casos
+            return actions
+        for action in _actions[self.model]:
+            description = getattr(action, "short_description", action.__name__.replace("_", " "))
+            actions[action.__name__] = (action, action.__name__, description)
+        return actions
 
     def get_list_filter(self, request):
         return [*super().get_list_filter(request), *_list_filters[self.model]]

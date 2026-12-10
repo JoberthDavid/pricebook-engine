@@ -58,7 +58,7 @@ class IngestionRunInline(admin.TabularInline):
         return format_html('<a href="{}">{} problema(s)</a>', url, total)
 
 
-class SourceFileAdmin(admin.ModelAdmin):
+class SourceFileAdmin(admin_extensions.ExtensibleAdmin):
 
     form = SourceFileAdminForm
     list_display = [ str, 'original_name', 'file_format', 'uploaded_at', 'status', 'last_ingestion']

@@ -777,3 +777,38 @@ ser recriado.
 O `core` não depende de nenhum outro app. Filtros e campos que outros
 apps mostram nas telas do catálogo (problemas de processamento,
 validação das composições) entram por `core.admin_extensions`.
+
+## 18. Validação das composições pelo pricebook-engine (via manifold-api)
+
+Quem pede a validação é o pricebook-engine, dono dos dados: ação
+"Validar composições (composition-engine)" num SI, no admin. Não há
+gravação externa: o endpoint `POST /validacoes-composicoes/` e o
+`COMPOSITION_ENGINE_TOKEN` foram removidos; `/validacoes-composicoes/`
+ficou só de leitura.
+
+```
+admin (SI) → ValidationRequest "na fila" → worker (app workers)
+  para cada composição do analítico do mês:
+    POST manifold-api /api/integrations/composition-engine/calcular-composicao/
+         (Bearer = ServiceCredential do Service pricebook-engine)
+      → composition-engine POST /compositions/{código}/calculate
+         (JWT do Manifold, aud composition-engine, scope composition:calculate)
+         → lê composições e preços pela integração "scraper" do Manifold,
+           que aponta para o pricebook-engine
+      ← unit_cost
+    |unit_cost - preço no SI| <= 0,02 → validada; senão divergente;
+    falha no cálculo → erro
+```
+
+- Um pedido por SI (mês, UF e sistema). O andamento aparece em "Pedidos
+  de validação"; os resultados, nas composições (filtro e histórico) e
+  em "Validações de composições".
+- Parada do worker: o pedido volta para a fila e continua de onde parou.
+  Falta de configuração, credencial recusada ou rede fora: o pedido para
+  como falha. Vinte cálculos seguidos com erro também param o pedido.
+- O manifold-api responde 502 a qualquer erro no composition-engine;
+  esses casos ficam como "erro no cálculo" daquela composição.
+- Cadastro no manifold-api: `docs/manifold/configurar_pricebook_validacao.py`.
+- `valores-monetarios` ganhou o filtro `source_file_uf`. O
+  composition-engine ainda não o envia: com preços de mais de uma UF no
+  mesmo mês, ele precisa passar a enviar a UF do cálculo.

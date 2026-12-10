@@ -1,204 +1,363 @@
-"""Endpoint de validações das composições (gravado pelo composition-engine)."""
+"""
+Validação das composições: pedido na fila, cálculo pelo composition-engine
+(via manifold-api), comparação com o preço do SI, admin e leitura pela API.
+"""
 
 from __future__ import annotations
 
-from datetime import date
+import json
+import threading
+from datetime import date, timedelta
 from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest import mock
 
 import pytest
+from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
-from core.models import Composition, GenericItem, SourceFile, Unit
-from validations.models import CompositionValidation
+from core.models import Composition, GenericItem, MonetaryValue, SourceFile, Unit
+from validations import jobs
+from validations.manifold import CalculationContext, CalculationError, ManifoldClient, ManifoldUnavailable
+from validations.models import CompositionValidation, ValidationRequest
 
 URL = "/validacoes-composicoes/"
-TOKEN = "segredo-de-teste"
+JULY = date(2023, 7, 1)
+CODES = ("0307731", "0307732", "0307733")
 
 
-@pytest.fixture
-def engine(settings):
-    settings.COMPOSITION_ENGINE_TOKEN = TOKEN
-    client = APIClient()
-    client.credentials(HTTP_AUTHORIZATION=f"Token {TOKEN}")
-    return client
-
-
-def source_file(type_file, uf="DF", type_system="ON"):
+def source_file(type_file, uf="DF", type_system="ON", data_base=JULY):
     return SourceFile.objects.create(
-        methodology="SC", uf=uf, type_system=type_system, type_file=type_file, data_base=date(2023, 7, 1),
-        source_file=f"{type_file}-{uf}-{type_system}.xlsx",
+        methodology="SC", uf=uf, type_system=type_system, type_file=type_file, data_base=data_base,
+        source_file=f"{type_file}-{uf}-{type_system}-{data_base}.xlsx",
     )  # fmt: skip
 
 
 @pytest.fixture
-def analytic(db):
-    """O SI de DF (preços da UF), depois de gravado o analítico do mês com duas composições."""
+def si(db):
+    """SI de DF onerado, com o analítico do mês e três composições; a terceira sem preço no SI."""
     an = source_file("AN")
+    prices = source_file("SI")
     unit = Unit.objects.create(unit="m³")
-    for code in ("0307731", "0307732"):
+    for code, price in zip(CODES, ("10.00", "20.00", None)):
+        item = GenericItem.objects.create(code=code)
         composition = Composition.objects.create(
-            generic_item=GenericItem.objects.create(code=code),
-            unit=unit,
-            production=Decimal("1"),
-            composition_group="03",
+            generic_item=item, unit=unit, production=Decimal("1"), composition_group="03"
         )
         composition.source_files.add(an)
-    return source_file("SI")
+        if price:
+            MonetaryValue.objects.create(
+                generic_item=item, source_file=prices, monetary_value=Decimal(price), unit=unit,
+                classification="PC", group="CO", type_system="ON",
+            )  # fmt: skip
+    return prices
 
 
-def batch(source_file, *results, version="1.0.0"):
-    return {"source_file": source_file.pk, "engine_version": version, "results": list(results)}
+class FakeClient:
+    """composition-engine falso: custo por código, ou exceção."""
+
+    def __init__(self, costs):
+        self.costs = costs
+        self.calls = []
+
+    def calculate(self, code, context):
+        self.calls.append((code, context))
+        cost = self.costs[code]
+        if isinstance(cost, Exception):
+            raise cost
+        return Decimal(cost)
 
 
-def result(code="0307731", status="VA", computed="10.00000", reference="10.00000", message=""):
-    return {"code": code, "status": status, "computed_cost": computed, "reference_cost": reference, "message": message}
+def run(si, costs, **kwargs):
+    jobs.enqueue(si)
+    request = jobs.claim_next()
+    client = FakeClient(costs)
+    jobs.run_request(request, client=client, **kwargs)
+    request.refresh_from_db()
+    return request, client
 
 
-def post(client, payload):
-    return client.post(URL, payload, format="json")
-
-
-@pytest.mark.django_db
-def test_saves_results_and_computes_the_difference(engine, analytic):
-    response = post(engine, batch(analytic, result(), result("0307732", "DI", "12.50000", "12.00000", "material")))
-
-    assert response.status_code == 200, response.content
-    assert response.json() == {"saved": 2, "errors": []}
-    divergent = CompositionValidation.objects.get(composition__generic_item__code="0307732")
-    assert (divergent.status, divergent.difference, divergent.message, divergent.engine_version) == (
-        "DI",
-        Decimal("0.50000"),
-        "material",
-        "1.0.0",
-    )
-
-
-@pytest.mark.django_db
-def test_validating_again_replaces_the_previous_result(engine, analytic):
-    post(engine, batch(analytic, result(status="DI", computed="11")))
-    response = post(engine, batch(analytic, result(status="VA"), version="1.1.0"))
-
-    assert response.json()["saved"] == 1
-    (validation,) = CompositionValidation.objects.all()
-    assert (validation.status, validation.difference, validation.engine_version) == ("VA", Decimal(0), "1.1.0")
-
-
-@pytest.mark.django_db
-def test_unknown_and_repeated_codes_are_reported_without_blocking_the_others(engine, analytic):
-    response = post(engine, batch(analytic, result(), result("9999999"), result()))
-
-    assert response.json() == {
-        "saved": 1,
-        "errors": [
-            {"code": "9999999", "error": "composição não encontrada no analítico do mês"},
-            {"code": "0307731", "error": "código repetido no envio; vale o primeiro"},
-        ],
+def results():
+    return {
+        v.composition.generic_item.code: (v.status, v.computed_cost, v.reference_cost, v.difference)
+        for v in CompositionValidation.objects.select_related("composition__generic_item")
     }
 
 
-@pytest.mark.django_db
-def test_costs_are_optional_for_calculation_errors(engine, analytic):
-    response = post(engine, batch(analytic, {"code": "0307731", "status": "ER", "message": "insumo sem preço"}))
-
-    assert response.json()["saved"] == 1
-    validation = CompositionValidation.objects.get()
-    assert (validation.status, validation.computed_cost, validation.difference) == ("ER", None, None)
+# ----------------------------------------------------------------------
+# Pedido e processamento
+# ----------------------------------------------------------------------
 
 
 @pytest.mark.django_db
-def test_only_the_composition_synthetic_is_accepted(engine, analytic):
-    an = SourceFile.objects.get(type_file="AN")
-    response = post(engine, batch(an, result()))
+def test_validates_with_tolerance_and_records_progress(si):
+    request, client = run(si, {"0307731": "10.02", "0307732": "20.03", "0307733": "5"})
 
-    assert response.status_code == 400 and "type_file SI" in str(response.json()["source_file"])
+    assert (request.status, request.total, request.processed) == ("OK", 3, 3)
+    assert (request.validated, request.divergent, request.failed) == (1, 1, 1)
+    assert results() == {
+        "0307731": ("VA", Decimal("10.02000"), Decimal("10.00000"), Decimal("0.02000")),  # no limite: validada
+        "0307732": ("DI", Decimal("20.03000"), Decimal("20.00000"), Decimal("0.03000")),
+        "0307733": ("ER", Decimal("5.00000"), None, None),  # sem preço no SI
+    }
+    context = client.calls[0][1]
+    assert context == CalculationContext("DF", "ON", "SC", JULY, JULY)
+    assert "1 validadas, 1 divergentes, 1 com erro" in request.summary
 
 
 @pytest.mark.django_db
-def test_each_uf_and_system_has_its_own_validation(engine, analytic):
-    """A mesma composição (estrutura do mês) é validada contra os preços de cada UF e sistema."""
+def test_calculation_error_marks_only_that_composition(si):
+    request, _ = run(si, {"0307731": CalculationError("HTTP 404"), "0307732": "20", "0307733": "1"})
+
+    assert request.status == "OK"
+    assert results()["0307731"][0] == "ER"
+    assert CompositionValidation.objects.get(composition__generic_item__code="0307731").message == "HTTP 404"
+    assert results()["0307732"][0] == "VA"
+
+
+@pytest.mark.django_db
+def test_manifold_unavailable_stops_the_request(si):
+    request, client = run(si, {"0307731": "10", "0307732": ManifoldUnavailable("sem rede"), "0307733": "1"})
+
+    assert request.status == "FA" and "sem rede" in request.summary and "parou em 1/3" in request.summary
+    assert list(results()) == ["0307731"]  # o que já tinha sido calculado fica gravado
+    assert len(client.calls) == 2
+
+
+@pytest.mark.django_db
+def test_many_consecutive_failures_stop_the_request(si, monkeypatch):
+    monkeypatch.setattr(jobs, "MAX_CONSECUTIVE_FAILURES", 2)
+    request, _ = run(si, {code: CalculationError("fora do ar") for code in CODES})
+
+    assert request.status == "FA" and "2 cálculos seguidos falharam" in request.summary
+    assert request.processed == 2
+
+
+@pytest.mark.django_db
+def test_stop_returns_to_the_queue_and_resumes_where_it_stopped(si):
+    calls = []
+    request, client = run(si, {c: "10" for c in CODES}, should_stop=lambda: calls.append(1) or len(calls) > 1)
+
+    assert (request.status, request.processed) == ("NF", 1)
+    assert list(results()) == ["0307731"]
+
+    resumed = jobs.claim_next()
+    second = FakeClient({c: "10" for c in CODES})
+    jobs.run_request(resumed, client=second)
+    resumed.refresh_from_db()
+    assert resumed.pk == request.pk and resumed.status == "OK" and resumed.processed == 3
+    assert [code for code, _ in second.calls] == ["0307732", "0307733"]
+
+
+@pytest.mark.django_db
+def test_validating_again_replaces_the_result_of_the_same_si(si):
+    run(si, {"0307731": "11", "0307732": "20", "0307733": "1"})
+    run(si, {"0307731": "10", "0307732": "20", "0307733": "1"})
+
+    assert results()["0307731"][0] == "VA"
+    assert CompositionValidation.objects.count() == 3
+
+
+@pytest.mark.django_db
+def test_each_uf_has_its_own_validation(si):
     goias = source_file("SI", uf="GO")
-    relieved = source_file("SI", type_system="DS")
+    run(si, {c: "10" for c in CODES})
+    run(goias, {c: "10" for c in CODES})
 
-    post(engine, batch(analytic, result(status="VA")))
-    post(engine, batch(goias, result(status="DI", computed="11")))
-    post(engine, batch(relieved, result(status="VA")))
-
-    rows = CompositionValidation.objects.order_by("source_file__uf", "source_file__type_system")
-    assert [(v.source_file.uf, v.source_file.type_system, v.status) for v in rows] == [
-        ("DF", "DS", "VA"),
-        ("DF", "ON", "VA"),
-        ("GO", "ON", "DI"),
-    ]
-    assert len({v.composition_id for v in rows}) == 1
+    assert CompositionValidation.objects.filter(source_file=si).count() == 3
+    assert CompositionValidation.objects.filter(source_file=goias, status="ER").count() == 3  # sem preços em GO
 
 
 @pytest.mark.django_db
-def test_invalid_status_is_rejected(engine, analytic):
-    assert post(engine, batch(analytic, result(status="OK"))).status_code == 400
-    assert not CompositionValidation.objects.exists()
+def test_enqueue_rules(si, django_capture_on_commit_callbacks):
+    with mock.patch("workers.notify") as notify, django_capture_on_commit_callbacks(execute=True):
+        first = jobs.enqueue(si)
+    notify.assert_called_once_with()
+    assert first.tolerance == Decimal("0.02")
+    assert jobs.enqueue(si) is None  # já na fila
+    with pytest.raises(jobs.NotASynthetic):
+        jobs.enqueue(SourceFile.objects.get(type_file="AN"))
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("header", [None, "Token errado", f"Bearer {TOKEN}"])
-def test_writing_requires_the_token(settings, analytic, header):
-    settings.COMPOSITION_ENGINE_TOKEN = TOKEN
-    client = APIClient()
-    if header:
-        client.credentials(HTTP_AUTHORIZATION=header)
-
-    assert post(client, batch(analytic, result())).status_code in (401, 403)
-    assert not CompositionValidation.objects.exists()
+def test_without_analytic_the_request_fails(db):
+    alone = source_file("SI", data_base=date(2023, 8, 1))
+    request, _ = run(alone, {})
+    assert request.status == "FA" and "ingira o analítico" in request.summary
 
 
 @pytest.mark.django_db
-def test_writing_is_off_without_a_configured_token(settings, analytic):
-    settings.COMPOSITION_ENGINE_TOKEN = ""
-    client = APIClient()
-    client.credentials(HTTP_AUTHORIZATION="Token ")
-
-    assert post(client, batch(analytic, result())).status_code in (401, 403)
-
-
-@pytest.mark.django_db
-def test_reading_is_open_and_filterable(engine, analytic):
-    post(engine, batch(analytic, result(), result("0307732", "DI", "2", "1")))
-    anonymous = APIClient()
-
-    everything = anonymous.get(URL).json()
-    divergent = anonymous.get(URL, {"status": "DI"}).json()
-    by_code = anonymous.get(URL, {"code": "0307731", "data_base": "2023-07-01", "uf": "DF", "type_system": "ON"}).json()
-
-    assert everything["count"] == 2
-    assert [row["code"] for row in divergent["results"]] == ["0307732"]
-    (row,) = by_code["results"]
-    assert (row["status"], row["source_file"], row["data_base"], row["uf"], row["type_system"]) == (
-        "VA",
-        analytic.pk,
-        "2023-07-01",
-        "DF",
-        "ON",
-    )
+def test_without_manifold_configuration_the_request_fails(si, settings):
+    settings.MANIFOLD_API_BASE_URL = ""
+    jobs.enqueue(si)
+    request = jobs.claim_next()
+    jobs.run_request(request)
+    request.refresh_from_db()
+    assert request.status == "FA" and "MANIFOLD_API_BASE_URL" in request.summary
 
 
 @pytest.mark.django_db
-def test_admin_filter_by_validation(admin_client, engine, analytic, settings):
-    from django.urls import reverse
+def test_stale_request_is_marked_as_failure(si):
+    jobs.enqueue(si)
+    jobs.claim_next()
+    assert jobs.claim_next(now=timezone.now() + jobs.STALE_AFTER + timedelta(minutes=1)) is None
+    assert ValidationRequest.objects.get().status == "FA"
 
+
+@pytest.mark.django_db
+def test_drain_is_registered_in_workers_and_processes_the_queue(si):
+    import workers
+
+    assert workers.registered()["validations"] is jobs.drain
+    jobs.enqueue(si)
+    with mock.patch.object(ManifoldClient, "from_settings", return_value=FakeClient({c: "10" for c in CODES})):
+        assert jobs.drain() == 1
+    assert ValidationRequest.objects.get().status == "OK"
+
+
+# ----------------------------------------------------------------------
+# Cliente do manifold-api (servidor HTTP local)
+# ----------------------------------------------------------------------
+
+
+class _Handler(BaseHTTPRequestHandler):
+    reply = (200, {"composition_id": "0307731", "reference_base_date": "2023-07-01", "unit_cost": "15.12345"})
+    received: list = []
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        type(self).received.append((self.path, self.headers["Authorization"], body))
+        code, payload = type(self).reply
+        data = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def manifold():
+    _Handler.received = []
+    server = HTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server, ManifoldClient(f"http://127.0.0.1:{server.server_port}", "token-teste", "/api/integrations/composition-engine/calcular-composicao/", 5)
+    server.shutdown()
+
+
+CONTEXT = CalculationContext("DF", "ON", "SC", JULY, JULY)
+
+
+def test_client_sends_the_contract_and_reads_the_cost(manifold):
+    _, client = manifold
+    assert client.calculate("0307731", CONTEXT) == Decimal("15.12345")
+    path, authorization, body = _Handler.received[0]
+    assert path == "/api/integrations/composition-engine/calcular-composicao/"
+    assert authorization == "Bearer token-teste"
+    assert body == {
+        "composition_code": "0307731", "source_file_uf": "DF", "type_system": "ON", "methodology": "SC",
+        "monetary_base_date": "2023-07-01", "reference_base_date": "2023-07-01",
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "reply, error, text",
+    [
+        ((502, {"detail": "A integração retornou HTTP 404."}), CalculationError, "HTTP 404"),
+        ((200, {"composition_id": "x"}), CalculationError, "sem custo unitário"),
+        ((401, {"detail": "Credenciais inválidas."}), ManifoldUnavailable, "recusou a credencial"),
+        ((404, {"detail": "Endpoint não encontrado."}), ManifoldUnavailable, "rota de cálculo não cadastrada"),
+        ((500, {"detail": "erro"}), ManifoldUnavailable, "HTTP 500"),
+    ],
+)
+def test_client_errors(manifold, reply, error, text):
+    _, client = manifold
+    _Handler.reply = reply
+    try:
+        with pytest.raises(error, match=text):
+            client.calculate("0307731", CONTEXT)
+    finally:
+        _Handler.reply = (200, {"unit_cost": "1"})
+
+
+def test_client_without_network_or_configuration():
+    with pytest.raises(ManifoldUnavailable, match="MANIFOLD_API_BASE_URL"):
+        ManifoldClient("", "", "/x/", 1)
+    with pytest.raises(ManifoldUnavailable, match="não foi possível falar"):
+        ManifoldClient("http://127.0.0.1:9", "t", "/x/", 1).calculate("0307731", CONTEXT)
+
+
+# ----------------------------------------------------------------------
+# Admin e leitura pela API
+# ----------------------------------------------------------------------
+
+
+@pytest.fixture
+def admin(admin_client, settings):
     from ingestion.tests.test_upload import TEST_STORAGES
 
     settings.STORAGES = TEST_STORAGES
-    post(engine, batch(analytic, result("0307732", "DI", "2", "1")))
-    url = reverse("admin:core_composition_changelist")
+    return admin_client
+
+
+@pytest.mark.django_db
+def test_admin_action_enqueues_only_synthetics(admin, si):
+    an = SourceFile.objects.get(type_file="AN")
+    response = admin.post(
+        reverse("admin:core_sourcefile_changelist"),
+        {"action": "validate_compositions", "_selected_action": [si.pk, an.pk]},
+        follow=True,
+    )
+
+    assert [r.source_file for r in ValidationRequest.objects.all()] == [si]
+    text = response.content.decode()
+    assert "1 pedido(s) de validação na fila." in text and "1 arquivo(s) ignorado(s)" in text
+
+
+@pytest.mark.django_db
+def test_admin_pages_and_filter(admin, si):
+    run(si, {"0307731": "10", "0307732": "25", "0307733": "1"})
+    request = ValidationRequest.objects.get()
 
     def codes(value):
-        response = admin_client.get(url, {"validacao": value})
+        response = admin.get(reverse("admin:core_composition_changelist"), {"validacao": value})
         assert response.status_code == 200
         return sorted(c.generic_item.code for c in response.context["cl"].result_list)
 
     assert codes("DI") == ["0307732"]
-    assert codes("VA") == []
-    assert codes("nenhuma") == ["0307731"]
-    assert admin_client.get(reverse("admin:validations_compositionvalidation_changelist")).status_code == 200
+    assert codes("VA") == ["0307731"]
+    assert codes("nenhuma") == []
+    requests_page = admin.get(reverse("admin:validations_validationrequest_changelist"))
+    assert requests_page.status_code == 200 and "3/3 (100%)" in requests_page.content.decode()
+    by_request = admin.get(reverse("admin:validations_compositionvalidation_changelist"), {"request__id__exact": request.pk})
+    assert len(by_request.context["cl"].result_list) == 3
     composition = Composition.objects.get(generic_item__code="0307732")
-    page = admin_client.get(reverse("admin:core_composition_change", args=[composition.pk]))
-    assert page.status_code == 200 and "Validações pelo composition-engine" in page.content.decode()
+    page = admin.get(reverse("admin:core_composition_change", args=[composition.pk]))
+    assert "Validações pelo composition-engine" in page.content.decode()
+
+
+@pytest.mark.django_db
+def test_admin_cancel_only_queued(admin, si):
+    queued = jobs.enqueue(si)
+    admin.post(
+        reverse("admin:validations_validationrequest_changelist"),
+        {"action": "cancel_queued", "_selected_action": [queued.pk]},
+    )
+    queued.refresh_from_db()
+    assert queued.status == "CA"
+
+
+@pytest.mark.django_db
+def test_api_is_read_only_and_filterable(si):
+    run(si, {"0307731": "10", "0307732": "25", "0307733": "1"})
+    client = APIClient()
+
+    divergent = client.get(URL, {"status": "DI", "uf": "DF", "type_system": "ON", "data_base": "2023-07-01"}).json()
+    (row,) = divergent["results"]
+    assert (row["code"], row["source_file"], row["difference"]) == ("0307732", si.pk, "5.00000")
+    assert client.post(URL, {}, format="json").status_code == 405

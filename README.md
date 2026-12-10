@@ -14,7 +14,7 @@ Cada app cuida de um domínio:
 | `api` | API REST de consulta: viewsets, serializers, filtros e rotas |
 | `ingestion` | Entrada das planilhas: fila e histórico de processamento (models próprios), gravação, admin do `SourceFile` e testes de referência |
 | `workers` | Execução em segundo plano, independente do negócio: registro de filas, backend trocável (hoje polling) e o comando `run_worker` |
-| `validations` | Validação das composições pelo composition-engine: model, endpoint `/validacoes-composicoes/` (com token) e admin |
+| `validations` | Validação das composições: pedidos na fila (ação no admin, num SI), chamada ao composition-engine pelo manifold-api, comparação com o preço do SI e leitura em `/validacoes-composicoes/` |
 | `structures` | Estruturas de dados do parser, em Python puro |
 | `parsers` | Núcleo dos parsers: contrato, registro e leitores de planilha |
 | `parsers_sicro` | Parsers e identificação das planilhas do SICRO: os quatro sintéticos e o analítico |
@@ -92,3 +92,9 @@ Os testes de referência (`pytest -m reference`) processam planilhas reais do SI
 Os testes unitários usam um banco SQLite de teste e não precisam das credenciais reais, mas as variáveis obrigatórias precisam existir (valores fictícios bastam).
 
 O CI (`.github/workflows/ci.yml`) roda lint e testes unitários em Python 3.10 a cada push na `main` e em cada pull request. Os testes de integração rodam só sob demanda, pela aba Actions (Run workflow, marcando "Rodar também os testes de integração"). Para isso, cadastre no repositório as variáveis `AWS_STORAGE_BUCKET_NAME` e `AWS_S3_REGION_NAME` e os segredos `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`.
+
+## Validação das composições
+
+A validação é pedida no admin: em **Arquivos de origem**, selecione o sintético de composições (SI) de uma UF e sistema e use a ação **Validar composições (composition-engine)**. O pedido entra na fila (**Pedidos de validação**) e o worker (`run_worker`) calcula cada composição do analítico do mês no composition-engine, pelo manifold-api, e compara com o preço do SI. Diferença de até `VALIDATION_TOLERANCE` (padrão R$ 0,02) conta como validada.
+
+Para funcionar, no `.env`: `MANIFOLD_API_BASE_URL` e `MANIFOLD_SERVICE_TOKEN` (a credencial do Service `pricebook-engine` no manifold-api). O cadastro no manifold-api está em `docs/manifold/configurar_pricebook_validacao.py`. Em desenvolvimento, o pricebook-engine roda na porta 8003 (`./scripts/dev.sh`), a que o manifold-api usa para os dados do composition-engine.

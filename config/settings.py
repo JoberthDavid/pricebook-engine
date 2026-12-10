@@ -112,9 +112,20 @@ TEMPLATES = [
 ]
 
 
-# Token que o composition-engine envia para gravar validações de
-# composições (POST /validacoes-composicoes/). Vazio: gravação desligada.
-COMPOSITION_ENGINE_TOKEN = config('COMPOSITION_ENGINE_TOKEN', default='')
+# Validação das composições: o pricebook-engine chama o composition-engine
+# pelo manifold-api (app validations). MANIFOLD_SERVICE_TOKEN é a
+# ServiceCredential do Service "pricebook-engine" no manifold-api.
+# Sem endereço ou token, os pedidos de validação terminam em falha com
+# essa explicação.
+MANIFOLD_API_BASE_URL = config('MANIFOLD_API_BASE_URL', default='')
+MANIFOLD_SERVICE_TOKEN = config('MANIFOLD_SERVICE_TOKEN', default='')
+MANIFOLD_CALCULATE_PATH = config(
+    'MANIFOLD_CALCULATE_PATH', default='/api/integrations/composition-engine/calcular-composicao/'
+)
+MANIFOLD_TIMEOUT = config('MANIFOLD_TIMEOUT', default=120, cast=float)
+# Diferença máxima (R$, valor absoluto) entre o custo calculado e o do SI
+# para a composição contar como validada.
+VALIDATION_TOLERANCE = config('VALIDATION_TOLERANCE', default='0.02')
 
 REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.LimitOffsetPagination',

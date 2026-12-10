@@ -2,7 +2,7 @@
 # Ambiente de desenvolvimento: sobe o worker da fila de processamento e o
 # servidor do Django juntos. Ctrl+C encerra os dois.
 #
-#   ./scripts/dev.sh            # servidor em 127.0.0.1:8000
+#   ./scripts/dev.sh            # servidor em 127.0.0.1:8003 (a porta que o manifold-api espera)
 #   ./scripts/dev.sh 0.0.0.0:8000
 #
 # O log do worker (app workers) sai no mesmo terminal, com o prefixo [worker]. A fila
@@ -39,4 +39,4 @@ stop() {
 }
 trap stop INT TERM EXIT
 
-python manage.py runserver "${1:-127.0.0.1:8000}"
+python manage.py runserver "${1:-127.0.0.1:8003}"

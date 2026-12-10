@@ -1,3 +1,4 @@
+import pytest
 from datetime import date
 from decimal import Decimal
 
@@ -575,3 +576,29 @@ class CompositionFilterTests(TestCase):
             list(filtered),
             [self.composition],
         )
+
+@pytest.mark.django_db
+def test_monetary_values_filter_by_uf():
+    """Os preços mudam por UF; o composition-engine filtra pela UF do cálculo."""
+    from datetime import date
+    from decimal import Decimal
+
+    from rest_framework.test import APIClient
+
+    from core.models import GenericItem, MonetaryValue, SourceFile, Unit
+
+    unit = Unit.objects.create(unit="kg")
+    item = GenericItem.objects.create(code="M0001")
+    for uf, value in (("DF", "1.00"), ("GO", "2.00")):
+        sf = SourceFile.objects.create(
+            methodology="SC", uf=uf, type_system="NA", type_file="MA", data_base=date(2023, 7, 1), source_file=f"{uf}.xlsx"
+        )
+        MonetaryValue.objects.create(
+            generic_item=item, source_file=sf, monetary_value=Decimal(value), unit=unit,
+            classification="CT", group="MA", type_system="NA",
+        )  # fmt: skip
+
+    response = APIClient().get("/valores-monetarios/", {"source_file": "2023-07-01", "source_file_uf": "GO"})
+
+    assert response.status_code == 200
+    assert [row["monetary_value"] for row in response.json()["results"]] == ["2.0000"]
