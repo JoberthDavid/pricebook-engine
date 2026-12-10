@@ -5,11 +5,11 @@ from rest_framework.permissions import BasePermission, SAFE_METHODS
 
 from rest_framework.viewsets import ModelViewSet
 from sicro.models import SourceFile, Composition, EquipmentItem, WorkmanItem, MaterialItem, AuxiliaryActivityItem, TransportItem, GenericItem, GenericDescription, Unit, MonetaryValue
-from api.serializers import SourceFileFullyDetailedSerializer, GenericItemSerializer, GenericDescriptionSerializer, UnitSerializer, MonetaryValueSerializer, CompositionSerializer, EquipmentItemSerializer, WorkmanItemSerializer, MaterialItemSerializer, AuxiliaryActivityItemSerializer, TransportItemSerializer
-from api.filters import SourceFileFilter, GenericItemFilter, GenericDescriptionFilter, MonetaryValueFilter, CompositionFilter
+from sicro.api.serializers import SourceFileFullyDetailedSerializer, GenericItemSerializer, GenericDescriptionSerializer, UnitSerializer, MonetaryValueSerializer, CompositionSerializer, EquipmentItemSerializer, WorkmanItemSerializer, MaterialItemSerializer, AuxiliaryActivityItemSerializer, TransportItemSerializer
+from sicro.api.filters import SourceFileFilter, GenericItemFilter, GenericDescriptionFilter, MonetaryValueFilter, CompositionFilter
 from sicro.usefuls.choices import *
 
-from api.pagination import MonetaryValuePagination
+from sicro.api.pagination import MonetaryValuePagination
 
 
 class ReadOnly(BasePermission):

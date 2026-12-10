@@ -34,7 +34,7 @@ from sicro.usefuls.choices import (
 )
 
 
-from api.serializers import (
+from sicro.api.serializers import (
     SourceFileFullyDetailedSerializer,
     SourceFilePartiallyDetailedSerializer,
     GenericDescriptionSerializer,

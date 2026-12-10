@@ -26,7 +26,7 @@ from sicro.usefuls.choices import (
     CUSTO,
 )
 
-from api.filters import (
+from sicro.api.filters import (
     SourceFileFilter,
     GenericItemFilter,
     GenericDescriptionFilter,

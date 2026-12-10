@@ -1,10 +1,11 @@
 """
-Rotas da API REST. As URLs são as mesmas de antes da separação em apps
-(montadas na raiz pelo config/urls.py).
+Rotas da API do catálogo do SICRO. As URLs são as mesmas de antes (do
+antigo app `api`); o config/urls.py junta as rotas de todos os apps na
+raiz, com a página inicial da API listando todas.
 """
 
 from rest_framework import routers
-from api.viewsets import (
+from sicro.api.viewsets import (
     SourceFileViewSet,
     GenericItemViewSet,
     CompositionItemViewSet,
@@ -15,7 +16,7 @@ from api.viewsets import (
     MonetaryValueViewSet,
     CompositionViewSet
 )
-from api.optimized_viewsets import (
+from sicro.api.optimized_viewsets import (
     CompositionActivityViewSet,
     EquipmentCalculationViewSet,
     WorkmanCalculationViewSet,
@@ -24,7 +25,7 @@ from api.optimized_viewsets import (
 )
 
 
-router = routers.DefaultRouter()
+router = routers.SimpleRouter()
 router.register(
     r'arquivos-base',
     SourceFileViewSet,

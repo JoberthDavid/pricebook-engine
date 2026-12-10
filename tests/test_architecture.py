@@ -71,7 +71,7 @@ def _top(module: str) -> str:
     return module.split(".")[0]
 
 
-DJANGO_APPS = {"core", "sicro", "api", "ingestion", "workers", "validations", "indices", "anp"}
+DJANGO_APPS = {"core", "sicro", "ingestion", "workers", "validations", "indices", "anp"}
 
 
 def _violation(package: str, path: Path, module: str) -> str | None:
@@ -175,15 +175,14 @@ def test_relative_imports_are_resolved(tmp_path, monkeypatch):
 
 DOMAIN_RULES: dict[str, set[str]] = {
     # core: os arquivos recebidos, de todas as fontes. Não depende de ninguém.
-    "core": {"sicro", "api", "ingestion", "parsers", "workers", "validations", "indices", "anp"},
+    "core": {"sicro", "ingestion", "parsers", "workers", "validations", "indices", "anp"},
     # Uma fonte não depende de outra (sicro, indices, anp; no futuro, sinapi).
-    "sicro": {"api", "ingestion", "parsers", "workers", "validations", "indices", "anp"},
-    "indices": {"sicro", "api", "ingestion", "parsers", "validations", "anp"},
-    "anp": {"sicro", "api", "ingestion", "parsers", "validations", "indices"},
-    "api": {"ingestion", "parsers", "workers", "validations", "indices", "anp"},
-    "ingestion": {"api", "validations", "indices", "anp"},
-    "workers": {"core", "sicro", "api", "ingestion", "parsers", "structures", "validations", "indices", "anp"},
-    "validations": {"api", "ingestion", "parsers", "indices", "anp"},
+    "sicro": {"ingestion", "parsers", "workers", "validations", "indices", "anp"},
+    "indices": {"sicro", "ingestion", "parsers", "validations", "anp"},
+    "anp": {"sicro", "ingestion", "parsers", "validations", "indices"},
+    "ingestion": {"validations", "indices", "anp"},
+    "workers": {"core", "sicro", "ingestion", "parsers", "structures", "validations", "indices", "anp"},
+    "validations": {"ingestion", "parsers", "indices", "anp"},
 }
 
 # Os parsers_* que um app de domínio pode importar diretamente: índices
@@ -232,7 +231,6 @@ def test_domain_dependency_rule(package):
     [
         ("core", "structures.choices", True),
         ("core", "sicro.models", False),
-        ("core", "api.viewsets", False),
         ("core", "ingestion.jobs", False),
         ("core", "parsers.registry", False),
         ("core", "parsers_sicro.analytic", False),
@@ -245,18 +243,14 @@ def test_domain_dependency_rule(package):
         ("sicro", "ingestion.models", False),
         ("sicro", "anp.models", False),
         ("sicro", "parsers_sicro.rules", False),
-        ("api", "sicro.models", True),
-        ("api", "ingestion.jobs", False),
-        ("api", "parsers.readers", False),
-        ("api", "indices.models", False),
-        ("api", "validations.api", False),
+        ("sicro", "validations.models", False),
+        ("indices", "sicro.api.serializers", False),
         ("ingestion", "core.files", True),
         ("ingestion", "sicro.models", True),
         ("ingestion", "parsers.registry", True),
         ("ingestion", "structures.records", True),
         ("ingestion", "parsers_sicro.rules", False),
         ("ingestion", "parsers_indices", False),
-        ("ingestion", "api.serializers", False),
         ("ingestion", "validations.models", False),
         ("ingestion", "workers", True),
         ("ingestion", "workers.backends.polling", False),

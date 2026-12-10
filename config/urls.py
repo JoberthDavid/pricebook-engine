@@ -15,12 +15,22 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-
 from django.urls import include, path
+from rest_framework.routers import DefaultRouter
+
+from anp.urls import router as anp_router
+from indices.urls import router as indices_router
+from sicro.urls import router as sicro_router
+from validations.urls import router as validations_router
+
+# Cada app define as suas rotas (sicro, validations, indices, anp); aqui
+# elas são montadas na raiz, num roteador só, para que a página inicial
+# da API (/) liste todas. As URLs não mudam.
+api = DefaultRouter()
+for app_router in (validations_router, indices_router, anp_router, sicro_router):
+    api.registry.extend(app_router.registry)
+
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('', include('validations.urls')),
-    path('', include('indices.urls')),
-    path('', include('anp.urls')),
-    path('', include('api.urls')),
+    path('', include(api.urls)),
 ]

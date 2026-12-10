@@ -242,3 +242,23 @@ def test_publications_leave_the_admin_index_and_files_show_the_status(admin_clie
     assert uploads.status(record).state == "Gravado"
     assert "Gravado" in admin_client.get(reverse("admin:core_file_changelist")).content.decode()
     assert uploads.reprocess(record) is True
+
+
+@pytest.mark.django_db
+def test_api_materials_revisions_and_publications(client):
+    materials = results(client.get("/precos-asfalticos-sicro-materiais/", {"sicro_code": "M2092"}))
+    assert [(m["sicro_code"], m["anp_product"]) for m in materials] == [
+        ("M2092", "EMULSÃO ASFÁLTICA PARA SERVIÇO DE IMPRIMAÇÃO")
+    ]
+    assert len(results(client.get("/precos-asfalticos-sicro-materiais/"))) == 14
+
+    process("a.xlsx", small_file(2.5))
+    process("b.xlsx", small_file(2.75))
+    revisions = results(client.get("/precos-asfalticos-revisoes/", {"locality": "GO", "month_after": "2024-01-01"}))
+    assert [(r["name"], r["old_price"], r["new_price"]) for r in revisions] == [
+        (CAP_50_70, "2.500000", "2.750000")
+    ]
+
+    publications = results(client.get("/precos-asfalticos-publicacoes/", {"scope": "UF"}))
+    assert [p["file"]["original_name"] for p in publications] == ["b.xlsx", "a.xlsx"]
+    assert publications[0]["revised_values"] == 1 and publications[0]["missing_count"] == 0

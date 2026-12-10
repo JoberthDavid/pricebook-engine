@@ -2,7 +2,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
-from api.viewsets import ReadOnly
+from sicro.api.viewsets import ReadOnly
 from sicro.models import (
     Composition,
     EquipmentItem,
@@ -12,7 +12,7 @@ from sicro.models import (
     TransportItem,
 )
 
-from api.optimized_filters import (
+from sicro.api.optimized_filters import (
     EquipmentCalculationFilter,
     WorkmanCalculationFilter,
     MaterialCalculationFilter,
@@ -20,7 +20,7 @@ from api.optimized_filters import (
     TransportCalculationFilter,
 )
 
-from api.optimized_serializers import (
+from sicro.api.optimized_serializers import (
     CompositionStructureActivitySerializer,
     EquipmentCalculationSerializer,
     WorkmanCalculationSerializer,

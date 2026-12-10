@@ -11,8 +11,7 @@ Cada app cuida de um domínio:
 | App | Conteúdo |
 |---|---|
 | `core` | Arquivos recebidos de todas as fontes (`core.File`: arquivo, nome original, SHA-256, formato, tamanho, fonte), a recusa de conteúdo repetido e as extensões de admin. Não depende de nenhum outro app |
-| `sicro` | Catálogo do SICRO: arquivos de origem (o que cada relatório é: metodologia, UF, data-base, sistema e tipo, apontando para o `core.File`), itens, descrições, valores, composições e insumos |
-| `api` | API REST de consulta: viewsets, serializers, filtros e rotas |
+| `sicro` | Catálogo do SICRO e a API de leitura dele (`/arquivos-base/`, `/itens/`, `/composicoes/`, `/valores-monetarios/`…): arquivos de origem (o que cada relatório é: metodologia, UF, data-base, sistema e tipo, apontando para o `core.File`), itens, descrições, valores, composições e insumos |
 | `ingestion` | Entrada das planilhas: fila e histórico de processamento (models próprios), gravação, a recepção dos relatórios do SICRO na tela única de envio e testes de referência |
 | `workers` | Execução em segundo plano, independente do negócio: registro de filas, backend trocável (hoje polling) e o comando `run_worker` |
 | `validations` | Validação das composições: pedidos na fila (ação no admin, num SI), chamada ao composition-engine pelo manifold-api, comparação com o preço do SI e leitura em `/validacoes-composicoes/` |
@@ -110,7 +109,12 @@ Para funcionar, no `.env`: `MANIFOLD_API_BASE_URL` e `MANIFOLD_SERVICE_TOKEN` (a
 
 Os PDFs do DNIT são enviados em **Arquivos › Enviar arquivos** (fonte: índices de reajustamento), soltos ou num zip. Cada PDF entra na fila e o worker (`run_worker`) grava os valores mensais em cada série (33 séries cadastradas pela migration, de 1994 a 2026). Um mês já gravado com outro valor é atualizado e a mudança fica em **Revisões de valores**. Um PDF com nome de série desconhecido é recusado e a mensagem lista os nomes: cadastre a grafia na série e use a ação **Reprocessar** em Arquivos.
 
-Leitura: `GET /indices-reajustamento/` (séries; filtros `name`, `base_date`, `active`) e `GET /indices-reajustamento-valores/` (filtros `index`, `name`, `base_date`, `month`, `month_after`, `month_before`; meses como `2025-03-01`).
+Leitura:
+
+- `GET /indices-reajustamento/`: séries (filtros `name`, `base_date`, `active`);
+- `GET /indices-reajustamento-valores/`: valores (filtros `index`, `name`, `base_date`, `month`, `month_after`, `month_before`; meses como `2025-03-01`);
+- `GET /indices-reajustamento-revisoes/`: valores que um PDF posterior mudou;
+- `GET /indices-reajustamento-publicacoes/`: os PDFs recebidos, com o arquivo, a situação, os meses, as contagens, o resumo e os problemas (filtro `status`).
 
 ## Preços ANP de produtos asfálticos
 
@@ -122,4 +126,9 @@ Leitura:
 
 - `GET /precos-asfalticos/`: preços da ANP (filtros `product`, `name`, `scope` = `UF` ou `RG`, `locality` = sigla da UF ou `N`, `NE`, `CO`, `SE`, `S`, `BR`, `month`, `month_after`, `month_before`);
 - `GET /precos-asfalticos-sicro/`: os mesmos preços com o código e a descrição do SICRO, na unidade do SICRO (R$/t) (filtros `sicro_code`, `scope`, `locality` e os de mês);
-- `GET /precos-asfalticos-produtos/`: os produtos, as grafias e os materiais SICRO.
+- `GET /precos-asfalticos-produtos/`: os produtos, as grafias e os materiais SICRO;
+- `GET /precos-asfalticos-sicro-materiais/`: a correspondência material SICRO ↔ produto ANP (filtros `sicro_code`, `product`);
+- `GET /precos-asfalticos-revisoes/`: preços que uma planilha posterior mudou;
+- `GET /precos-asfalticos-publicacoes/`: as planilhas recebidas (filtros `status`, `scope`).
+
+A página inicial da API (`/`) lista as rotas de todos os apps.

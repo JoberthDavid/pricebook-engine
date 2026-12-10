@@ -259,3 +259,34 @@ def test_publications_leave_the_admin_index_and_files_show_the_status(admin_clie
     assert uploads.status(record).state == "Gravado"
     assert "Gravado" in admin_client.get(reverse("admin:core_file_changelist")).content.decode()
     assert uploads.reprocess(record) is True
+
+
+@pytest.mark.django_db
+def test_api_revisions_and_publications(client):
+    publication = process("2025")
+    row = AdjustmentIndexValue.objects.get(index__name="Drenagem", month=date(2025, 6, 1))
+    original, row.value = row.value, Decimal("1.000")
+    row.save()
+    jobs.enqueue(publication)
+    jobs.drain()
+
+    revisions = client.get("/indices-reajustamento-revisoes/", {"name": "drenagem"}).json()
+    revisions = revisions["results"] if isinstance(revisions, dict) else revisions
+    assert [(r["name"], r["month"], r["old_value"], r["new_value"]) for r in revisions] == [
+        ("Drenagem", "2025-06-01", "1.000", f"{original:.3f}")
+    ]
+
+    publications = client.get("/indices-reajustamento-publicacoes/", {"status": "OK"}).json()
+    publications = publications["results"] if isinstance(publications, dict) else publications
+    (item,) = publications
+    assert item["file"]["original_name"] == "2025.pdf" and item["file"]["kind"] == "indices"
+    assert (item["status_display"], item["values_count"], item["revised_values"]) == ("Gravado", 275, 1)
+    assert item["first_month"] == "2025-01-01" and isinstance(item["issues"], list)
+
+
+@pytest.mark.django_db
+def test_api_root_lists_every_app(client):
+    root = client.get("/", HTTP_ACCEPT="application/json").json()
+    for name in ("arquivos-base", "validacoes-composicoes", "indices-reajustamento-publicacoes",
+                 "precos-asfalticos-sicro-materiais"):  # fmt: skip
+        assert name in root
