@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 import pytest
+from types import SimpleNamespace
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -469,3 +470,45 @@ def test_queue_status_for_the_dashboard(si):
     assert status.running[0].detail == "todas as composições do mês: 1/4 (25%)"
     assert status.next_up[0].state == "Na fila"
     assert status.url == reverse("admin:validations_validationrequest_changelist")
+
+
+# ----------------------------------------------------------------------
+# Medição: tempo por composição e previsão de término
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_time_is_measured_per_composition_and_in_the_request(si, monkeypatch):
+    ticks = iter([0.0, 2.0, 10.0, 13.0, 20.0, 21.0])  # 2 s, 3 s e 1 s por composição
+    monkeypatch.setattr(jobs, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+
+    request, _ = run(si, {"0307731": "10", "0307732": "20", "0307733": "5"})
+
+    durations = sorted(CompositionValidation.objects.values_list("duration", flat=True))
+    assert durations == [1.0, 2.0, 3.0]
+    assert request.elapsed_seconds == 6.0
+    assert "2,0 s por composição" in request.summary
+
+
+def test_timing_texts():
+    from datetime import datetime, timedelta
+
+    from django.utils import timezone
+
+    from validations import timing
+
+    now = timezone.make_aware(datetime(2026, 12, 10, 16, 0, 0))
+    request = ValidationRequest(
+        status=ValidationRequest.EM_ANDAMENTO, total=6022, processed=1230, elapsed_seconds=1230 * 2.1,
+        started_at=now - timedelta(minutes=43),
+    )  # fmt: skip
+    text = timing.progress(request, now=now)
+    assert text.startswith("1.230/6.022 (20%) · 2,1 s por composição · faltam 2 h 47 min")
+    assert "término por volta de 18:47" in text
+    assert timing.duration(42) == "42 s"
+    assert timing.duration(192) == "3 min 12 s"
+    assert timing.duration(4020) == "1 h 07 min"
+    assert timing.average(ValidationRequest(processed=0)) is None
+    done = ValidationRequest(status=ValidationRequest.CONCLUIDO, total=90, processed=90, elapsed_seconds=180)
+    assert timing.progress(done) == "90/90 (100%) · 2,0 s por composição"
+    assert timing.moment(now).endswith("16:00:00")

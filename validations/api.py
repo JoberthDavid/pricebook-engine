@@ -33,7 +33,7 @@ class CompositionValidationSerializer(serializers.ModelSerializer):
         model = CompositionValidation
         fields = [
             "id", "composition", "code", "source_file", "data_base", "uf", "type_system", "status",
-            "computed_cost", "reference_cost", "difference", "message", "request", "validated_at",
+            "computed_cost", "reference_cost", "difference", "duration", "message", "request", "validated_at",
         ]  # fmt: skip
 
 

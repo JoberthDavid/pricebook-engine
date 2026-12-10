@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 import workers
+from validations import timing
 from validations.models import ValidationRequest
 
 SHOW = 10
@@ -16,7 +17,7 @@ SHOW = 10
 def _detail(request: ValidationRequest) -> str:
     scope = f"{len(request.codes)} composição(ões)" if request.codes else "todas as composições do mês"
     if request.status == ValidationRequest.EM_ANDAMENTO and request.total:
-        return f"{scope}: {request.processed}/{request.total} ({100 * request.processed // request.total}%)"
+        return f"{scope}: {timing.progress(request)}"
     if request.finished_at:
         return request.summary[:200]
     return scope
@@ -28,7 +29,7 @@ def _item(request: ValidationRequest, when) -> workers.QueueItem:
         state=request.get_status_display(),
         detail=_detail(request),
         url=reverse("admin:validations_validationrequest_change", args=[request.pk]),
-        when=f"{timezone.localtime(when):%d/%m/%Y %H:%M}" if when else "",
+        when=timing.moment(when) if when else "",
     )
 
 

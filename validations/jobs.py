@@ -26,6 +26,7 @@ worker do app workers.
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
@@ -38,6 +39,7 @@ import workers
 from sicro.models import Composition, MonetaryValue, SourceFile
 from sicro.usefuls.choices import ANALITICO, SINTETICO
 from validations.manifold import CalculationContext, CalculationError, ManifoldClient, ManifoldUnavailable
+from validations import timing
 from validations.models import CompositionValidation, ValidationRequest
 
 logger = logging.getLogger(__name__)
@@ -194,10 +196,21 @@ def _save(rows: list[CompositionValidation], request: ValidationRequest) -> None
             update_conflicts=True,
             unique_fields=["composition", "source_file"],
             update_fields=[
-                "status", "computed_cost", "reference_cost", "difference", "message", "validated_at", "request",
+                "status", "computed_cost", "reference_cost", "difference", "message", "validated_at", "duration",
+                "request",
             ],  # fmt: skip
         )
-        request.save(update_fields=["processed", "validated", "divergent", "failed", "total"])
+        request.save(update_fields=["processed", "validated", "divergent", "failed", "total", "elapsed_seconds"])
+
+
+def _timing(request: ValidationRequest) -> str:
+    """'em 3 min 12 s, 2,1 s por composição'."""
+    total = timing.wall_time(request)
+    avg = timing.average(request)
+    text = f"em {timing.duration(total)}" if total is not None else ""
+    if avg is not None:
+        text += f", {timing.number(avg)} s por composição"
+    return text
 
 
 def run_request(
@@ -251,18 +264,23 @@ def run_request(
 
         code = composition.generic_item.code
         reference = references.get(composition.generic_item_id)
+        started = time.monotonic()
         try:
             computed = client.calculate(code, context)
         except ManifoldUnavailable as error:
+            request.elapsed_seconds += time.monotonic() - started
             _save(rows, request)
             _finish(request, ValidationRequest.FALHA, f"{error} (parou em {request.processed}/{request.total})")
             return
         except CalculationError as error:
+            elapsed = time.monotonic() - started
             consecutive_failures += 1
             status, message, computed = CompositionValidation.ERRO, str(error), None
         else:
+            elapsed = time.monotonic() - started
             consecutive_failures = 0
             status, message = _status(computed, reference, request.tolerance)
+        request.elapsed_seconds += elapsed
 
         rows.append(
             CompositionValidation(
@@ -274,6 +292,7 @@ def run_request(
                 difference=computed - reference if computed is not None and reference is not None else None,
                 message=message,
                 validated_at=timezone.now(),
+                duration=round(elapsed, 3),
                 request=request,
             )
         )
@@ -300,7 +319,7 @@ def run_request(
         request,
         ValidationRequest.CONCLUIDO,
         f"{request.validated} validadas, {request.divergent} divergentes, {request.failed} com erro "
-        f"(tolerância {request.tolerance})",
+        f"(tolerância {request.tolerance}); {_timing(request)}",
     )
 
 

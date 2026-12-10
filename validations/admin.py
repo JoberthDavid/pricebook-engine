@@ -26,7 +26,7 @@ from django.utils.html import format_html
 from core import admin_extensions
 from sicro.models import Composition, SourceFile
 from sicro.usefuls.choices import SINTETICO
-from validations import jobs
+from validations import jobs, timing
 from validations.forms import ValidateDataBaseForm
 from validations.models import CompositionValidation, ValidationRequest
 
@@ -72,11 +72,11 @@ admin_extensions.add_object_tool(Composition, "Validar data-base", VALIDATE_DATA
 
 @admin.register(ValidationRequest)
 class ValidationRequestAdmin(admin.ModelAdmin):
-    list_display = ['source_file', 'status', 'escopo', 'andamento', 'validated', 'divergent', 'failed', 'tolerance', 'queued_at', 'finished_at', 'resultados']
+    list_display = ['source_file', 'status', 'escopo', 'andamento', 'validated', 'divergent', 'failed', 'tolerance', 'entrada', 'inicio', 'fim', 'duracao', 'resultados']
     list_filter = ['status', 'source_file__data_base', 'source_file__uf', 'source_file__type_system']
     search_fields = ['summary']
     list_select_related = ['source_file']
-    readonly_fields = [f.name for f in ValidationRequest._meta.fields]
+    readonly_fields = [f.name for f in ValidationRequest._meta.fields] + ['andamento', 'inicio', 'fim', 'duracao', 'tempo_medio']
     actions = ['cancel_queued']
     change_list_template = "admin/validations/validationrequest/change_list.html"
 
@@ -129,9 +129,28 @@ class ValidationRequestAdmin(admin.ModelAdmin):
 
     @admin.display(description='Andamento')
     def andamento(self, obj):
-        if not obj.total:
-            return '-'
-        return f'{obj.processed}/{obj.total} ({100 * obj.processed // obj.total}%)'
+        return timing.progress(obj)
+
+    @admin.display(description='Entrada na fila', ordering='queued_at')
+    def entrada(self, obj):
+        return timing.moment(obj.queued_at)
+
+    @admin.display(description='Início', ordering='started_at')
+    def inicio(self, obj):
+        return timing.moment(obj.started_at)
+
+    @admin.display(description='Fim', ordering='finished_at')
+    def fim(self, obj):
+        return timing.moment(obj.finished_at)
+
+    @admin.display(description='Duração')
+    def duracao(self, obj):
+        return timing.duration(timing.wall_time(obj))
+
+    @admin.display(description='Tempo médio por composição')
+    def tempo_medio(self, obj):
+        avg = timing.average(obj)
+        return f'{timing.number(avg, 2)} s' if avg is not None else '-'
 
     @admin.display(description='Resultados')
     def resultados(self, obj):
@@ -182,7 +201,7 @@ class CompositionValidationInline(admin.TabularInline):
 class CompositionValidationAdmin(admin.ModelAdmin):
     """Gravadas pelos pedidos de validação; no admin, só consulta e exclusão."""
 
-    list_display = ['codigo', 'source_file', 'status', 'computed_cost', 'reference_cost', 'difference', 'message', 'validated_at']
+    list_display = ['codigo', 'source_file', 'status', 'computed_cost', 'reference_cost', 'difference', 'duration', 'message', 'validated_at']
     list_filter = ['status', 'source_file__data_base', 'source_file__uf', 'source_file__type_system']
     search_fields = ['composition__generic_item__code', 'message']
     list_select_related = ['composition__generic_item', 'source_file']

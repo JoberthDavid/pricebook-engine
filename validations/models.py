@@ -69,6 +69,11 @@ class ValidationRequest(models.Model):
     validated = models.IntegerField(verbose_name='Validadas', default=0)
     divergent = models.IntegerField(verbose_name='Divergentes', default=0)
     failed = models.IntegerField(verbose_name='Com erro', default=0)
+    elapsed_seconds = models.FloatField(
+        verbose_name='Tempo de cálculo (s)',
+        default=0,
+        help_text='Soma do tempo das chamadas ao composition-engine, em segundos (também entre pausas do worker).',
+        )
     summary = models.TextField(verbose_name='Resumo', blank=True, default='')
     codes = models.JSONField(
         verbose_name='Composições',
@@ -151,6 +156,12 @@ class CompositionValidation(models.Model):
     validated_at = models.DateTimeField(
         verbose_name='Validada em',
         default=timezone.now,
+        )
+    duration = models.FloatField(
+        verbose_name='Tempo (s)',
+        null=True,
+        blank=True,
+        help_text='Tempo da chamada ao composition-engine, pelo manifold-api, em segundos.',
         )
     request = models.ForeignKey(
         ValidationRequest,
