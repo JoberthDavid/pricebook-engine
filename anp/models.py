@@ -1,0 +1,185 @@
+"""Produtos, grafias, preços, revisões, publicações (a fila) e correspondência com o SICRO."""
+
+from django.core.validators import FileExtensionValidator
+from django.db import models
+from django.utils import timezone
+
+MONTH_NAMES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+
+STATE = 'UF'
+REGION = 'RG'
+SCOPES = [(STATE, 'UF'), (REGION, 'Região')]
+
+
+def month_label(value) -> str:
+    return f'{MONTH_NAMES[value.month - 1]}/{value.year}' if value else '-'
+
+
+class AsphaltProduct(models.Model):
+    name = models.CharField(verbose_name='Nome', max_length=200, unique=True)
+    discontinued_after = models.DateField(
+        verbose_name='Descontinuado após',
+        null=True,
+        blank=True,
+        help_text='Último mês publicado, quando a ANP deixou de publicar o produto.',
+    )
+    notes = models.TextField(verbose_name='Observações', blank=True, default='')
+
+    class Meta:
+        verbose_name = 'Produto asfáltico'
+        verbose_name_plural = 'Produtos asfálticos'
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class AsphaltProductAlias(models.Model):
+    """Uma grafia do nome do produto nas planilhas, já normalizada (parsers_anp.reader.normalize_label)."""
+
+    product = models.ForeignKey(AsphaltProduct, verbose_name='Produto', on_delete=models.CASCADE, related_name='aliases')
+    normalized_label = models.CharField(
+        verbose_name='Grafia normalizada',
+        max_length=200,
+        unique=True,
+        help_text='Maiúsculas, sem acentos e sem pontuação; por exemplo "CIMENTOS ASFALTICOS CAP 50 70".',
+    )
+
+    class Meta:
+        verbose_name = 'Grafia'
+        verbose_name_plural = 'Grafias'
+        ordering = ['normalized_label']
+
+    def __str__(self):
+        return self.normalized_label
+
+
+class SicroAsphaltMaterial(models.Model):
+    """Material asfáltico do SICRO cujo preço vem da ANP (o SICRO publica esses materiais sem preço)."""
+
+    product = models.ForeignKey(
+        AsphaltProduct, verbose_name='Produto ANP', on_delete=models.CASCADE, related_name='sicro_materials'
+    )
+    sicro_code = models.CharField(verbose_name='Código SICRO', max_length=20, unique=True)
+    sicro_description = models.CharField(verbose_name='Descrição SICRO', max_length=255)
+    sicro_unit = models.CharField(
+        verbose_name='Unidade SICRO',
+        max_length=10,
+        default='t',
+        help_text='O preço da ANP é em R$/kg; para a unidade "t" ele é multiplicado por 1.000.',
+    )
+
+    class Meta:
+        verbose_name = 'Material SICRO'
+        verbose_name_plural = 'Materiais SICRO ↔ produtos ANP'
+        ordering = ['sicro_code']
+
+    def __str__(self):
+        return f'{self.sicro_code} - {self.sicro_description}'
+
+
+class PricePublication(models.Model):
+    """Uma planilha enviada. Também é o item da fila de processamento (status)."""
+
+    NA_FILA = 'NF'
+    EM_ANDAMENTO = 'AN'
+    GRAVADO = 'OK'
+    RECUSADO = 'RE'
+    FALHA = 'FA'
+    CANCELADO = 'CA'
+    STATUSES = [
+        (NA_FILA, 'Na fila'),
+        (EM_ANDAMENTO, 'Em andamento'),
+        (GRAVADO, 'Gravado'),
+        (RECUSADO, 'Recusado'),
+        (FALHA, 'Falha'),
+        (CANCELADO, 'Cancelado'),
+    ]
+    ACTIVE = (NA_FILA, EM_ANDAMENTO)
+
+    file = models.FileField(
+        verbose_name='Arquivo',
+        upload_to='anp/publicacoes/',
+        validators=[FileExtensionValidator(['xlsx', 'xls'])],
+    )
+    original_name = models.CharField(verbose_name='Nome do arquivo enviado', max_length=255)
+    sha256 = models.CharField(verbose_name='SHA-256', max_length=64, unique=True)
+    uploaded_at = models.DateTimeField(verbose_name='Enviado em', default=timezone.now)
+    scope = models.CharField(verbose_name='Abrangência', max_length=2, choices=SCOPES, blank=True, default='')
+    status = models.CharField(verbose_name='Situação', max_length=2, choices=STATUSES, default=NA_FILA, db_index=True)
+    queued_at = models.DateTimeField(verbose_name='Entrada na fila', default=timezone.now)
+    started_at = models.DateTimeField(verbose_name='Início', null=True, blank=True)
+    finished_at = models.DateTimeField(verbose_name='Fim', null=True, blank=True)
+    first_month = models.DateField(verbose_name='Primeiro mês', null=True, blank=True)
+    last_month = models.DateField(verbose_name='Último mês', null=True, blank=True)
+    values_count = models.IntegerField(verbose_name='Preços', default=0)
+    missing_count = models.IntegerField(verbose_name='Sem preço', default=0)
+    new_values = models.IntegerField(verbose_name='Novos', default=0)
+    revised_values = models.IntegerField(verbose_name='Revisados', default=0)
+    summary = models.TextField(verbose_name='Resumo', blank=True, default='')
+    issues = models.JSONField(verbose_name='Problemas', default=list, blank=True)
+
+    class Meta:
+        verbose_name = 'Publicação (planilha)'
+        verbose_name_plural = 'Publicações (planilhas)'
+        ordering = ['-pk']
+
+    def __str__(self):
+        return self.original_name
+
+
+class AsphaltPrice(models.Model):
+    product = models.ForeignKey(AsphaltProduct, verbose_name='Produto', on_delete=models.CASCADE, related_name='prices')
+    scope = models.CharField(verbose_name='Abrangência', max_length=2, choices=SCOPES)
+    locality = models.CharField(
+        verbose_name='Local', max_length=2, help_text='Sigla da UF, ou da região: N, NE, CO, SE, S e BR (Brasil).'
+    )
+    month = models.DateField(verbose_name='Mês')
+    price = models.DecimalField(verbose_name='Preço (R$/kg)', max_digits=12, decimal_places=6)
+    publication = models.ForeignKey(
+        PricePublication,
+        verbose_name='Publicação',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='prices',
+    )
+
+    class Meta:
+        verbose_name = 'Preço'
+        verbose_name_plural = 'Preços'
+        ordering = ['product', 'scope', 'locality', 'month']
+        constraints = [
+            models.UniqueConstraint(fields=['product', 'scope', 'locality', 'month'], name='unique_asphalt_price'),
+        ]
+
+    def __str__(self):
+        return f'{self.product} {self.locality} {month_label(self.month)}: {self.price}'
+
+
+class AsphaltPriceRevision(models.Model):
+    """Um preço já gravado que uma planilha posterior mudou (a ANP reprocessa os dados preliminares)."""
+
+    product = models.ForeignKey(AsphaltProduct, verbose_name='Produto', on_delete=models.CASCADE, related_name='revisions')
+    scope = models.CharField(verbose_name='Abrangência', max_length=2, choices=SCOPES)
+    locality = models.CharField(verbose_name='Local', max_length=2)
+    month = models.DateField(verbose_name='Mês')
+    old_price = models.DecimalField(verbose_name='Preço anterior', max_digits=12, decimal_places=6)
+    new_price = models.DecimalField(verbose_name='Preço novo', max_digits=12, decimal_places=6)
+    publication = models.ForeignKey(
+        PricePublication,
+        verbose_name='Publicação',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='revisions',
+    )
+    revised_at = models.DateTimeField(verbose_name='Revisado em', default=timezone.now)
+
+    class Meta:
+        verbose_name = 'Revisão de preço'
+        verbose_name_plural = 'Revisões de preços'
+        ordering = ['-revised_at']
+
+    def __str__(self):
+        return f'{self.product} {self.locality} {month_label(self.month)}: {self.old_price} → {self.new_price}'

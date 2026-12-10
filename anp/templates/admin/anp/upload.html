@@ -1,0 +1,34 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Início</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url 'admin:anp_pricepublication_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; {{ title }}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>Envie as planilhas de preços de distribuição de produtos asfálticos da ANP (por UF e por região), soltas ou num
+    zip. Cada planilha entra na fila e é lida pelo worker: um mês que já tinha outro preço é atualizado e a mudança
+    fica em Revisões de preços (a ANP reprocessa os dados preliminares). Uma planilha com um produto que não está
+    cadastrado é recusada: cadastre a grafia no produto (Produtos asfálticos) e use a ação Reprocessar. Planilhas
+    com o mesmo conteúdo de uma já enviada são ignoradas.</p>
+
+  <form method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}
+    <fieldset class="module aligned">
+      {% for field in form %}
+        <div class="form-row">
+          {{ field.errors }}
+          {{ field.label_tag }} {{ field }}
+          {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </fieldset>
+    <div class="submit-row"><input type="submit" value="Enviar" class="default"></div>
+  </form>
+</div>
+{% endblock %}

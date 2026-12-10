@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     'ingestion',
     'validations',
     'indices',
+    'anp',
 ]
 
 MIDDLEWARE = [

@@ -16,10 +16,12 @@ Cada app cuida de um domínio:
 | `workers` | Execução em segundo plano, independente do negócio: registro de filas, backend trocável (hoje polling) e o comando `run_worker` |
 | `validations` | Validação das composições: pedidos na fila (ação no admin, num SI), chamada ao composition-engine pelo manifold-api, comparação com o preço do SI e leitura em `/validacoes-composicoes/` |
 | `indices` | Índices de reajustamento do DNIT: séries, grafias, valores mensais e revisões; envio dos PDFs (ou zip) no admin, fila no worker e leitura em `/indices-reajustamento/` |
+| `anp` | Preços de distribuição de produtos asfálticos da ANP (R$/kg, por UF e por região): produtos, grafias, preços, revisões e a correspondência com os materiais asfálticos do SICRO; envio das planilhas no admin, fila no worker e leitura em `/precos-asfalticos/` e `/precos-asfalticos-sicro/` |
 | `structures` | Estruturas de dados do parser, em Python puro |
 | `parsers` | Núcleo dos parsers: contrato, registro e leitores de planilha |
 | `parsers_sicro` | Parsers e identificação das planilhas do SICRO: os quatro sintéticos e o analítico |
 | `parsers_indices` | Leitor dos PDFs de índices de reajustamento do DNIT (1994 em diante) |
+| `parsers_anp` | Leitor das planilhas de preços de produtos asfálticos da ANP (por UF e por região) |
 | `config` | Projeto Django: settings, URLs raiz, WSGI/ASGI e middleware |
 
 As dependências entre os apps são verificadas por `tests/test_architecture.py`.
@@ -70,7 +72,7 @@ Em produção (Railway), os processos estão no `Procfile`. O processo `web` apl
 
 ## Migrations
 
-Cada app com models tem as suas migrations versionadas (`core/migrations`, `ingestion/migrations`, `validations/migrations`, `workers/migrations`, `indices/migrations`). Ao alterar um `models.py`, gere a migration e faça commit dela junto com a mudança:
+Cada app com models tem as suas migrations versionadas (`core/migrations`, `ingestion/migrations`, `validations/migrations`, `workers/migrations`, `indices/migrations`, `anp/migrations`). Ao alterar um `models.py`, gere a migration e faça commit dela junto com a mudança:
 
 ```bash
 python manage.py makemigrations
@@ -106,3 +108,15 @@ Para funcionar, no `.env`: `MANIFOLD_API_BASE_URL` e `MANIFOLD_SERVICE_TOKEN` (a
 No admin, em **Índices de reajustamento › Publicações (PDFs)**, o botão **Enviar índices** aceita os PDFs do DNIT soltos ou num zip. Cada PDF entra na fila e o worker (`run_worker`) grava os valores mensais em cada série (33 séries cadastradas pela migration, de 1994 a 2026). Um mês já gravado com outro valor é atualizado e a mudança fica em **Revisões de valores**. Um PDF com nome de série desconhecido é recusado e a mensagem lista os nomes: cadastre a grafia na série e use a ação **Reprocessar**.
 
 Leitura: `GET /indices-reajustamento/` (séries; filtros `name`, `base_date`, `active`) e `GET /indices-reajustamento-valores/` (filtros `index`, `name`, `base_date`, `month`, `month_after`, `month_before`; meses como `2025-03-01`).
+
+## Preços ANP de produtos asfálticos
+
+No admin, em **Preços ANP de asfaltos › Publicações (planilhas)**, o botão **Enviar planilhas ANP** aceita as planilhas da ANP (por UF e por região), soltas ou num zip. O worker grava os preços em R$/kg (sem ICMS, PIS/Pasep e Cofins, à vista e sem frete). "-" e "***" são meses sem preço, não zero. Um preço que muda numa planilha posterior é atualizado e fica em **Revisões de preços**.
+
+A correspondência com o SICRO fica em **Materiais SICRO ↔ produtos ANP** (editável; 14 materiais cadastrados pela migration).
+
+Leitura:
+
+- `GET /precos-asfalticos/`: preços da ANP (filtros `product`, `name`, `scope` = `UF` ou `RG`, `locality` = sigla da UF ou `N`, `NE`, `CO`, `SE`, `S`, `BR`, `month`, `month_after`, `month_before`);
+- `GET /precos-asfalticos-sicro/`: os mesmos preços com o código e a descrição do SICRO, na unidade do SICRO (R$/t) (filtros `sicro_code`, `scope`, `locality` e os de mês);
+- `GET /precos-asfalticos-produtos/`: os produtos, as grafias e os materiais SICRO.

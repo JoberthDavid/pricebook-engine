@@ -171,18 +171,19 @@ def test_relative_imports_are_resolved(tmp_path, monkeypatch):
 # mostra informação própria nas telas dele usa core.admin_extensions.
 
 DOMAIN_RULES: dict[str, set[str]] = {
-    "core": {"api", "ingestion", "parsers", "workers", "validations", "indices"},
-    "api": {"ingestion", "parsers", "workers", "validations", "indices"},
-    "ingestion": {"api", "validations", "indices"},
-    "workers": {"core", "api", "ingestion", "parsers", "structures", "validations", "indices"},
-    "validations": {"api", "ingestion", "parsers", "indices"},
-    "indices": {"core", "api", "ingestion", "parsers", "validations"},
+    "core": {"api", "ingestion", "parsers", "workers", "validations", "indices", "anp"},
+    "api": {"ingestion", "parsers", "workers", "validations", "indices", "anp"},
+    "ingestion": {"api", "validations", "indices", "anp"},
+    "workers": {"core", "api", "ingestion", "parsers", "structures", "validations", "indices", "anp"},
+    "validations": {"api", "ingestion", "parsers", "indices", "anp"},
+    "indices": {"core", "api", "ingestion", "parsers", "validations", "anp"},
+    "anp": {"core", "api", "ingestion", "parsers", "validations", "indices"},
 }
 
-# O único parsers_* que um app de domínio pode importar diretamente: os
-# índices não passam pelo registro de parsers do ingestion (não são
-# arquivos de metodologia), então o app indices usa o seu leitor.
-ALLOWED_PARSERS = {"indices": {"parsers_indices"}}
+# Os parsers_* que um app de domínio pode importar diretamente: índices
+# e preços ANP não passam pelo registro de parsers do ingestion (não são
+# arquivos de metodologia), então cada app usa o seu leitor.
+ALLOWED_PARSERS = {"indices": {"parsers_indices"}, "anp": {"parsers_anp"}}
 
 # Módulos internos de um app que os outros não podem importar.
 PRIVATE_MODULES = ("workers.backends", "workers.registry")
@@ -249,6 +250,10 @@ def test_domain_dependency_rule(package):
         ("indices", "workers", True),
         ("ingestion", "parsers_indices", False),
         ("api", "indices.models", False),
+        ("anp", "parsers_anp.reader", True),
+        ("anp", "parsers_indices", False),
+        ("indices", "parsers_anp", False),
+        ("anp", "core.models", False),
         ("core", "ingestion.models", False),
         ("core", "validations.models", False),
         ("validations", "core.models", True),

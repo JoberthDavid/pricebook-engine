@@ -1,0 +1,228 @@
+"""App anp: cadastro dos produtos, fila das planilhas, gravação, admin e API."""
+
+import io
+import zipfile
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
+
+import workers
+from anp import jobs, queue_status
+from anp.models import (
+    AsphaltPrice,
+    AsphaltPriceRevision,
+    AsphaltProduct,
+    AsphaltProductAlias,
+    PricePublication,
+    SicroAsphaltMaterial,
+)
+from anp.seed import PRODUCTS, SICRO
+from parsers.testing import xlsx
+from parsers_anp import reader
+
+DATA = Path(__file__).resolve().parents[2] / "parsers_anp" / "tests" / "data"
+TEST_STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
+CAP_50_70 = "CIMENTOS ASFÁLTICOS CAP-50-70"
+
+
+@pytest.fixture(autouse=True)
+def _storage(settings):
+    settings.STORAGES = TEST_STORAGES
+
+
+def content(name):
+    return (DATA / f"preco-asfalto-{name}.xlsx").read_bytes()
+
+
+def process(name, data=None):
+    upload = jobs.store(name, data if data is not None else content(name.split(".")[0]))
+    jobs.drain()
+    upload.publication.refresh_from_db()
+    return upload.publication
+
+
+def small_file(price=2.5, product="CIMENTOS ASFÁLTICOS CAP-50-70"):
+    rows = [["Mês", "Produto", "Estado", "Preço"], [date(2024, 1, 1), product, "Goiás", price]]
+    return xlsx(rows)
+
+
+# ----------------------------------------------------------------------
+# Cadastro
+# ----------------------------------------------------------------------
+
+
+def test_seed_covers_every_product_of_the_real_files():
+    known = {alias for _, _, aliases in PRODUCTS for alias in aliases}
+    keys = set()
+    for name in ("uf", "regiao"):
+        keys |= {v.key for v in reader.read(content(name)).values}
+    assert keys <= known
+    assert {p for *_, p in SICRO} <= {name for name, _, _ in PRODUCTS}
+
+
+@pytest.mark.django_db
+def test_seed_migration():
+    assert AsphaltProduct.objects.count() == 29
+    assert AsphaltProductAlias.objects.count() == 32
+    assert SicroAsphaltMaterial.objects.get(sicro_code="M1943").product.name == CAP_50_70
+    assert AsphaltProduct.objects.filter(discontinued_after=date(2015, 8, 1)).count() == 2
+
+
+# ----------------------------------------------------------------------
+# Envio e fila
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_store_refuses_duplicates_and_other_files():
+    first = jobs.store("a.xlsx", small_file())
+    again = jobs.store("b.xlsx", small_file())
+    assert first.publication.status == PricePublication.NA_FILA
+    assert again.publication is None and "a.xlsx" in again.message
+    assert jobs.store("notas.pdf", b"%PDF").publication is None
+
+
+@pytest.mark.django_db
+def test_zip_is_expanded():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("anp/uf.xlsx", small_file(2.5))
+        archive.writestr("anp/regiao.xlsx", small_file(2.6))
+        archive.writestr("__MACOSX/anp/._uf.xlsx", b"lixo")
+    uploads = jobs.store_many("anp.zip", buffer.getvalue())
+    assert [u.name for u in uploads] == ["regiao.xlsx", "uf.xlsx"]
+    assert jobs.store_many("ruim.zip", b"nada")[0].message == "zip corrompido"
+
+
+@pytest.mark.django_db
+def test_worker_registration_and_queue_status():
+    assert workers.registered()["anp"] is jobs.drain
+    jobs.store("a.xlsx", small_file())
+    assert queue_status.describe().queued == 1
+
+
+# ----------------------------------------------------------------------
+# Gravação
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_process_real_files():
+    uf = process("uf.xlsx")
+    region = process("regiao.xlsx")
+
+    assert uf.status == region.status == PricePublication.GRAVADO, (uf.summary, region.summary)
+    assert (uf.scope, uf.new_values, uf.missing_count) == ("UF", 10683, 108603)
+    assert (region.scope, region.new_values) == ("RG", 18000)
+    # SBS 55-75 (até ago/2015) e 55-75-E (de set/2015) na mesma série
+    polymer = AsphaltProduct.objects.get(name="CAP MODIFICADO POR POLÍMERO 55-75-E")
+    months = set(polymer.prices.filter(scope="RG", locality="BR").values_list("month", flat=True))
+    assert {date(2015, 8, 1), date(2015, 9, 1)} <= months
+
+
+@pytest.mark.django_db
+def test_revision_and_empty_cell_keeps_price():
+    process("a.xlsx", small_file(2.5))
+    publication = process("b.xlsx", small_file(2.75))
+    assert publication.revised_values == 1
+    revision = AsphaltPriceRevision.objects.get()
+    assert (revision.old_price, revision.new_price) == (Decimal("2.500000"), Decimal("2.750000"))
+
+    process("c.xlsx", small_file("-"))
+    assert AsphaltPrice.objects.get().price == Decimal("2.750000")
+
+
+@pytest.mark.django_db
+def test_unknown_product_refuses_the_file():
+    publication = process("a.xlsx", small_file(product="ASFALTO NOVO XYZ"))
+    assert publication.status == PricePublication.RECUSADO
+    assert "ASFALTO NOVO XYZ" in publication.summary
+    assert not AsphaltPrice.objects.exists()
+
+
+@pytest.mark.django_db
+def test_two_names_of_the_same_product_in_the_same_month_conflict():
+    rows = [
+        ["Mês", "Produto", "Estado", "Preço"],
+        [date(2015, 8, 1), "CAP MODIFICADO POR POLÍMERO 55-75-E", "Goiás", 3.0],
+        [date(2015, 8, 1), "CIMENTO ASFÁLTICO MODIFICADO POR POLÍMERO SBS 55-75", "Goiás", 3.1],
+    ]
+    publication = process("a.xlsx", xlsx(rows))
+    assert publication.status == PricePublication.RECUSADO
+    assert "conflito" in publication.summary
+
+
+@pytest.mark.django_db
+def test_reader_error_refuses_the_file():
+    publication = process("a.xlsx", small_file("abc"))
+    assert publication.status == PricePublication.RECUSADO
+    assert not AsphaltPrice.objects.exists()
+
+
+# ----------------------------------------------------------------------
+# Admin e API
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_admin_upload_and_pages(admin_client):
+    url = reverse("admin:anp_pricepublication_upload")
+    assert admin_client.get(url).status_code == 200
+    response = admin_client.post(url, {"files": [SimpleUploadedFile("a.xlsx", small_file())]})
+    assert response.status_code == 302
+    jobs.drain()
+    publication = PricePublication.objects.get()
+    assert publication.status == PricePublication.GRAVADO
+
+    pages = [
+        reverse("admin:anp_pricepublication_changelist"),
+        reverse("admin:anp_pricepublication_change", args=[publication.pk]),
+        reverse("admin:anp_asphaltproduct_changelist"),
+        reverse("admin:anp_asphaltproduct_change", args=[AsphaltProduct.objects.first().pk]),
+        reverse("admin:anp_sicroasphaltmaterial_changelist"),
+        reverse("admin:anp_asphaltprice_changelist"),
+        reverse("admin:anp_asphaltpricerevision_changelist"),
+        reverse("admin:workers_workerheartbeat_changelist"),
+    ]
+    for page in pages:
+        assert admin_client.get(page).status_code == 200, page
+
+    admin_client.post(
+        reverse("admin:anp_pricepublication_changelist"),
+        {"action": "reprocess", "_selected_action": [publication.pk]},
+    )
+    publication.refresh_from_db()
+    assert publication.status == PricePublication.NA_FILA
+
+
+def results(response):
+    data = response.json()
+    return data["results"] if isinstance(data, dict) else data
+
+
+@pytest.mark.django_db
+def test_api(client):
+    process("a.xlsx", small_file(2.5))
+
+    products = results(client.get("/precos-asfalticos-produtos/", {"name__icontains": "cap-50-70"}))
+    assert [p["name"] for p in products] == [CAP_50_70]
+    assert products[0]["sicro_materials"][0]["sicro_code"] == "M1943"
+
+    prices = results(client.get("/precos-asfalticos/", {"locality": "go", "month": "2024-01-01"}))
+    assert [(p["name"], p["price"]) for p in prices] == [(CAP_50_70, "2.500000")]
+
+    sicro = results(client.get("/precos-asfalticos-sicro/", {"sicro_code": "M1943", "locality": "GO"}))
+    assert len(sicro) == 1
+    row = sicro[0]
+    assert (row["sicro_description"], row["sicro_unit"], row["price"]) == (
+        "Cimento asfáltico de petróleo - CAP 50/70", "t", "2500.0000",
+    )  # fmt: skip
+    assert (row["anp_product"], row["month"], row["scope"]) == (CAP_50_70, "2024-01-01", "UF")
+    assert results(client.get("/precos-asfalticos-sicro/", {"sicro_code": "M1944"})) == []

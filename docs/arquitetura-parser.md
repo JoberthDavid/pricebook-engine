@@ -823,3 +823,12 @@ Os PDFs de índices de reajustamento de obras rodoviárias não são arquivos de
 Uma série é identificada por nome e base: quando o DNIT rebaseia (ago/1994 → dez/2000), é outra série. As grafias resolvem as variações de nome entre os anos ("Terraplanagem"/"Terraplenagem", "Emulsões (RR1C e RR2C)"/"Emulsão Asfáltica"). O cadastro inicial (`indices/seed.py`) tem as 33 séries e as 50 grafias dos PDFs de 1994 a out/2026.
 
 O PDF é gravado inteiro ou recusado: erro de leitura ou rótulo sem grafia cadastrada recusa o PDF todo. Variação acima de 15% de um mês para o seguinte gera aviso. O `tests/test_architecture.py` permite que `indices` importe `parsers_indices`, e só ele.
+
+## 20. Preços ANP de produtos asfálticos
+
+Mesmo desenho dos índices (seção 19): `parsers_anp` (Python puro) lê as duas planilhas da ANP, por UF (mês | produto | estado | preço) e por região (produto | mês | Norte … Sul | Brasil), e o app `anp` grava. A fila é registrada no `workers`.
+
+- Um preço é identificado por produto, abrangência (UF ou região), local e mês. "-" (UF: menos de três distribuidoras) e "***" (região: sem comercialização) não são gravados, e uma célula vazia não apaga um preço já gravado.
+- Os nomes dos produtos são resolvidos por grafias normalizadas. Em set/2015 a ANP renomeou os CAP com polímero ("SBS 55-75" → "55-75-E"); as duas grafias apontam para o mesmo produto. Duas grafias com preço no mesmo mês e local recusam a planilha.
+- `SicroAsphaltMaterial` liga o código SICRO (que publica esses materiais sem preço) ao produto ANP. A API `/precos-asfalticos-sicro/` devolve uma linha por material SICRO, local e mês, com o preço convertido para a unidade do SICRO (R$/t = R$/kg × 1.000).
+- Só 16 UFs têm preço por UF em algum mês; para as outras, o preço disponível é o da região.

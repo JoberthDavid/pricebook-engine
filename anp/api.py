@@ -1,0 +1,123 @@
+"""
+Leitura dos preços ANP de produtos asfálticos.
+
+    GET /precos-asfalticos-produtos/   produtos, com as grafias e os materiais SICRO
+    GET /precos-asfalticos/            preços da ANP em R$/kg (filtros: product, name, scope,
+                                       locality, month, month_after, month_before)
+    GET /precos-asfalticos-sicro/      os mesmos preços pela descrição do SICRO, na unidade do
+                                       SICRO (R$/t): um registro por material SICRO, local e mês
+                                       (filtros: sicro_code, scope, locality, month, month_after,
+                                       month_before)
+
+scope: UF ou RG (região). locality: sigla da UF, ou N, NE, CO, SE, S e BR
+(Brasil). Meses como 2025-03-01. Preços sem ICMS, PIS/Pasep e Cofins,
+à vista e sem frete (notas da ANP). Somente leitura: quem grava é o
+worker, ao processar as planilhas enviadas pelo admin (anp.jobs).
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+import django_filters
+from django.db.models import F
+from rest_framework import serializers, viewsets
+
+from anp.models import AsphaltPrice, AsphaltProduct, SicroAsphaltMaterial
+
+UNIT_FACTORS = {"t": Decimal("1000"), "kg": Decimal("1")}
+
+
+class SicroMaterialSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SicroAsphaltMaterial
+        fields = ["sicro_code", "sicro_description", "sicro_unit"]
+
+
+class AsphaltProductSerializer(serializers.ModelSerializer):
+    aliases = serializers.SlugRelatedField(many=True, read_only=True, slug_field="normalized_label")
+    sicro_materials = SicroMaterialSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = AsphaltProduct
+        fields = ["id", "name", "discontinued_after", "notes", "aliases", "sicro_materials"]
+
+
+class AsphaltProductViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = AsphaltProductSerializer
+    filterset_fields = {"name": ["icontains"]}
+
+    def get_queryset(self):
+        return AsphaltProduct.objects.prefetch_related("aliases", "sicro_materials").order_by("name")
+
+
+class PeriodFilter(django_filters.FilterSet):
+    scope = django_filters.CharFilter()
+    locality = django_filters.CharFilter(lookup_expr="iexact")
+    month = django_filters.DateFilter()
+    month_after = django_filters.DateFilter(field_name="month", lookup_expr="gte")
+    month_before = django_filters.DateFilter(field_name="month", lookup_expr="lte")
+
+
+class AsphaltPriceSerializer(serializers.ModelSerializer):
+    name = serializers.CharField(source="product.name", read_only=True)
+
+    class Meta:
+        model = AsphaltPrice
+        fields = ["id", "product", "name", "scope", "locality", "month", "price"]
+
+
+class AsphaltPriceFilter(PeriodFilter):
+    name = django_filters.CharFilter(field_name="product__name", lookup_expr="icontains")
+
+    class Meta:
+        model = AsphaltPrice
+        fields = ["product", "name", "scope", "locality", "month", "month_after", "month_before"]
+
+
+class AsphaltPriceViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = AsphaltPriceSerializer
+    filterset_class = AsphaltPriceFilter
+
+    def get_queryset(self):
+        return AsphaltPrice.objects.select_related("product").order_by("product", "scope", "locality", "month")
+
+
+class SicroPriceSerializer(serializers.Serializer):
+    sicro_code = serializers.CharField()
+    sicro_description = serializers.CharField()
+    sicro_unit = serializers.CharField()
+    price = serializers.SerializerMethodField(help_text="Preço na unidade do SICRO (R$/t para 't').")
+    scope = serializers.CharField()
+    locality = serializers.CharField()
+    month = serializers.DateField()
+    anp_product = serializers.CharField(source="product.name")
+    anp_price_per_kg = serializers.DecimalField(source="price", max_digits=12, decimal_places=6)
+
+    def get_price(self, obj) -> str | None:
+        factor = UNIT_FACTORS.get(obj.sicro_unit)
+        return None if factor is None else f"{(obj.price * factor).quantize(Decimal('0.0001'))}"
+
+
+class SicroPriceFilter(PeriodFilter):
+    sicro_code = django_filters.CharFilter(lookup_expr="iexact")
+
+
+class SicroPriceViewSet(viewsets.ReadOnlyModelViewSet):
+    """Preço ANP com a descrição do SICRO: uma linha por material SICRO, local e mês."""
+
+    serializer_class = SicroPriceSerializer
+    filterset_class = SicroPriceFilter
+
+    def get_queryset(self):
+        materials = "product__sicro_materials__"
+        return (
+            AsphaltPrice.objects.select_related("product")
+            .annotate(
+                sicro_code=F(materials + "sicro_code"),
+                sicro_description=F(materials + "sicro_description"),
+                sicro_unit=F(materials + "sicro_unit"),
+            )
+            .filter(sicro_code__isnull=False)
+            .order_by("sicro_code", "scope", "locality", "month")
+        )

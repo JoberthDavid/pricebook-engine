@@ -21,5 +21,6 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include('validations.urls')),
     path('', include('indices.urls')),
+    path('', include('anp.urls')),
     path('', include('api.urls')),
 ]
