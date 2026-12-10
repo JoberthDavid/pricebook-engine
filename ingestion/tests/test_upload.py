@@ -178,7 +178,8 @@ def send(admin_client, files, **extra):
 
 
 @pytest.mark.django_db
-def test_sicro_is_offered_and_old_screens_are_gone(admin_client):
+def test_sicro_is_offered_and_old_screens_are_gone(admin_client, settings):
+    settings.STORAGES = TEST_STORAGES
     page = admin_client.get(reverse("admin:core_file_upload"))
     assert page.status_code == 200 and b'value="sicro"' in page.content
     changelist = admin_client.get(reverse("admin:sicro_sourcefile_changelist"))
