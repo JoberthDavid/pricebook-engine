@@ -10,6 +10,11 @@ from sicro.api.filters import SourceFileFilter, GenericItemFilter, GenericDescri
 from sicro.usefuls.choices import *
 
 from sicro.api.pagination import MonetaryValuePagination
+from security.permissions import read_scope
+
+
+# Leitura do catálogo: token do manifold-api com o scope sicro:read.
+SicroRead = read_scope("sicro")
 
 
 class ReadOnly(BasePermission):
@@ -21,7 +26,7 @@ class ReadOnly(BasePermission):
 class SourceFileViewSet(ModelViewSet):
 
     serializer_class = SourceFileFullyDetailedSerializer
-    permission_classes = [ReadOnly]
+    permission_classes = [ReadOnly, SicroRead]
     http_method_names = ['get', ]
     filter_backends = [
             filters.OrderingFilter,
@@ -38,7 +43,7 @@ class SourceFileViewSet(ModelViewSet):
 class GenericDescriptionViewSet(ModelViewSet):
 
     serializer_class = GenericDescriptionSerializer
-    permission_classes = [ReadOnly]
+    permission_classes = [ReadOnly, SicroRead]
     http_method_names = ['get', ]
     filter_backends = [
             filters.OrderingFilter,
@@ -55,7 +60,7 @@ class GenericDescriptionViewSet(ModelViewSet):
 class GenericItemViewSet(ModelViewSet):
 
     serializer_class = GenericItemSerializer
-    permission_classes = [ReadOnly]
+    permission_classes = [ReadOnly, SicroRead]
     http_method_names = ['get', ]
     filter_backends = [
             filters.OrderingFilter,
@@ -72,7 +77,7 @@ class GenericItemViewSet(ModelViewSet):
 class CompositionItemViewSet(ModelViewSet):
 
     serializer_class = GenericItemSerializer
-    permission_classes = [ReadOnly]
+    permission_classes = [ReadOnly, SicroRead]
     http_method_names = ['get', ]
     filter_backends = [
             filters.OrderingFilter,
@@ -89,7 +94,7 @@ class CompositionItemViewSet(ModelViewSet):
 class EquipmentItemViewSet(ModelViewSet):
 
     serializer_class = GenericItemSerializer
-    permission_classes = [ReadOnly]
+    permission_classes = [ReadOnly, SicroRead]
     http_method_names = ['get', ]
     filter_backends = [
             filters.OrderingFilter,
@@ -106,7 +111,7 @@ class EquipmentItemViewSet(ModelViewSet):
 class WorkmanItemViewSet(ModelViewSet):
 
     serializer_class = GenericItemSerializer
-    permission_classes = [ReadOnly]
+    permission_classes = [ReadOnly, SicroRead]
     http_method_names = ['get', ]
     filter_backends = [
             filters.OrderingFilter,
@@ -123,7 +128,7 @@ class WorkmanItemViewSet(ModelViewSet):
 class MaterialItemViewSet(ModelViewSet):
 
     serializer_class = GenericItemSerializer
-    permission_classes = [ReadOnly]
+    permission_classes = [ReadOnly, SicroRead]
     http_method_names = ['get', ]
     filter_backends = [
             filters.OrderingFilter,
@@ -140,7 +145,7 @@ class MaterialItemViewSet(ModelViewSet):
 class UnitViewSet(ModelViewSet):
 
     serializer_class = UnitSerializer
-    permission_classes = [ReadOnly]
+    permission_classes = [ReadOnly, SicroRead]
     http_method_names = ['get', ]
     filter_backends = [
             filters.OrderingFilter,
@@ -156,7 +161,7 @@ class MonetaryValueViewSet(ModelViewSet):
 
 
     serializer_class = MonetaryValueSerializer
-    permission_classes = [ReadOnly]
+    permission_classes = [ReadOnly, SicroRead]
     http_method_names = ['get', ]
     pagination_class = MonetaryValuePagination
     filter_backends = [
@@ -181,7 +186,7 @@ class MonetaryValueViewSet(ModelViewSet):
 class CompositionViewSet(ModelViewSet):
 
     serializer_class = CompositionSerializer
-    permission_classes = [ReadOnly]
+    permission_classes = [ReadOnly, SicroRead]
     http_method_names = ['get', ]
     filter_backends = [
             filters.OrderingFilter,

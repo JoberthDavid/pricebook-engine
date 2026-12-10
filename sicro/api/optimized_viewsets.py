@@ -2,7 +2,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
-from sicro.api.viewsets import ReadOnly
+from sicro.api.viewsets import ReadOnly, SicroRead
 from sicro.models import (
     Composition,
     EquipmentItem,
@@ -35,7 +35,7 @@ class OptimizedReadOnlyViewSet(ReadOnlyModelViewSet):
     """
 
     http_method_names = ["get"]
-    permission_classes = [ReadOnly]
+    permission_classes = [ReadOnly, SicroRead]
 
     filter_backends = [
         DjangoFilterBackend,

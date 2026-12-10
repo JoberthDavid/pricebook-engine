@@ -19,9 +19,14 @@ from __future__ import annotations
 import django_filters
 from rest_framework import serializers, viewsets
 
+from security.permissions import read_scope
+
 from core.api import PublicationSerializer
 from indices.models import AdjustmentIndex, AdjustmentIndexRevision, AdjustmentIndexValue, IndexPublication
 
+
+# Leitura: token do manifold-api com o scope indices:read.
+IndicesRead = read_scope("indices")
 
 class AdjustmentIndexSerializer(serializers.ModelSerializer):
     aliases = serializers.SlugRelatedField(many=True, read_only=True, slug_field="normalized_label")
@@ -41,6 +46,7 @@ class AdjustmentIndexFilter(django_filters.FilterSet):
 
 
 class AdjustmentIndexViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [IndicesRead]
     serializer_class = AdjustmentIndexSerializer
     filterset_class = AdjustmentIndexFilter
 
@@ -69,6 +75,7 @@ class AdjustmentIndexValueFilter(django_filters.FilterSet):
 
 
 class AdjustmentIndexValueViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [IndicesRead]
     serializer_class = AdjustmentIndexValueSerializer
     filterset_class = AdjustmentIndexValueFilter
 
@@ -96,6 +103,7 @@ class AdjustmentIndexRevisionFilter(django_filters.FilterSet):
 
 
 class AdjustmentIndexRevisionViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [IndicesRead]
     serializer_class = AdjustmentIndexRevisionSerializer
     filterset_class = AdjustmentIndexRevisionFilter
 
@@ -110,6 +118,7 @@ class IndexPublicationSerializer(PublicationSerializer):
 
 
 class IndexPublicationViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [IndicesRead]
     serializer_class = IndexPublicationSerializer
     filterset_fields = ["status"]
 

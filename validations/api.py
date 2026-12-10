@@ -15,8 +15,13 @@ from __future__ import annotations
 import django_filters
 from rest_framework import serializers, viewsets
 
+from security.permissions import read_scope
+
 from validations.models import CompositionValidation
 
+
+# Leitura: token do manifold-api com o scope validations:read.
+ValidationsRead = read_scope("validations")
 
 class CompositionValidationSerializer(serializers.ModelSerializer):
     code = serializers.CharField(source="composition.generic_item.code", read_only=True)
@@ -44,6 +49,7 @@ class CompositionValidationFilter(django_filters.FilterSet):
 
 
 class CompositionValidationViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [ValidationsRead]
     serializer_class = CompositionValidationSerializer
     filterset_class = CompositionValidationFilter
     ordering = ["source_file", "composition"]

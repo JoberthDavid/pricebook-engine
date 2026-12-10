@@ -129,12 +129,20 @@ MANIFOLD_TIMEOUT = config('MANIFOLD_TIMEOUT', default=120, cast=float)
 # para a composição contar como validada.
 VALIDATION_TOLERANCE = config('VALIDATION_TOLERANCE', default='0.02')
 
+# Tokens do manifold-api para a API (app security).
+MANIFOLD_JWKS_URL = config('MANIFOLD_JWKS_URL', default='')
+MANIFOLD_JWT_ISSUER = config('MANIFOLD_JWT_ISSUER', default='manifold-api')
+MANIFOLD_JWT_AUDIENCE = config('MANIFOLD_JWT_AUDIENCE', default='pricebook-engine')
+
 REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.LimitOffsetPagination',
     'PAGE_SIZE': 20,
-    'DEFAULT_PERMISSION_CLASSES': [
-        # 'rest_framework.permissions.IsAuthenticated',
-    ],
+    # Acesso logado, como no budget-engine: JWT do manifold-api (app
+    # security). Cada rota exige o scope de leitura do seu app
+    # (sicro:read, validations:read, indices:read, anp:read); o que não
+    # declara scope (a página inicial da API) exige só o token.
+    'DEFAULT_AUTHENTICATION_CLASSES': ['security.authentication.ManifoldJWTAuthentication'],
+    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
     'DEFAULT_FILTER_BACKENDS': (
         'django_filters.rest_framework.DjangoFilterBackend',
         'rest_framework.filters.SearchFilter',

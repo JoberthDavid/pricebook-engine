@@ -21,5 +21,9 @@ whitenoise==6.9.0
 python-calamine==0.8.3
 pdfplumber==0.11.10
 
+# Acesso à API: JWT EdDSA do manifold-api (app security)
+PyJWT==2.10.1
+cryptography==50.0.2
+
 # Configuração
 python-decouple==3.8

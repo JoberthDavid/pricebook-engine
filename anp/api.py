@@ -31,6 +31,8 @@ import django_filters
 from django.db.models import F
 from rest_framework import serializers, viewsets
 
+from security.permissions import read_scope
+
 from anp.models import (
     AsphaltPrice,
     AsphaltPriceRevision,
@@ -42,6 +44,9 @@ from core.api import PublicationSerializer
 
 UNIT_FACTORS = {"t": Decimal("1000"), "kg": Decimal("1")}
 
+
+# Leitura: token do manifold-api com o scope anp:read.
+AnpRead = read_scope("anp")
 
 class SicroMaterialSerializer(serializers.ModelSerializer):
     class Meta:
@@ -59,6 +64,7 @@ class AsphaltProductSerializer(serializers.ModelSerializer):
 
 
 class AsphaltProductViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [AnpRead]
     serializer_class = AsphaltProductSerializer
     filterset_fields = {"name": ["icontains"]}
 
@@ -91,6 +97,7 @@ class AsphaltPriceFilter(PeriodFilter):
 
 
 class AsphaltPriceViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [AnpRead]
     serializer_class = AsphaltPriceSerializer
     filterset_class = AsphaltPriceFilter
 
@@ -121,6 +128,7 @@ class SicroPriceFilter(PeriodFilter):
 class SicroPriceViewSet(viewsets.ReadOnlyModelViewSet):
     """Preço ANP com a descrição do SICRO: uma linha por material SICRO, local e mês."""
 
+    permission_classes = [AnpRead]
     serializer_class = SicroPriceSerializer
     filterset_class = SicroPriceFilter
 
@@ -147,6 +155,7 @@ class SicroMaterialListSerializer(serializers.ModelSerializer):
 
 
 class SicroMaterialViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [AnpRead]
     serializer_class = SicroMaterialListSerializer
     filterset_fields = {"sicro_code": ["exact", "iexact"], "product": ["exact"]}
 
@@ -172,6 +181,7 @@ class AsphaltPriceRevisionFilter(PeriodFilter):
 
 
 class AsphaltPriceRevisionViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [AnpRead]
     serializer_class = AsphaltPriceRevisionSerializer
     filterset_class = AsphaltPriceRevisionFilter
 
@@ -186,6 +196,7 @@ class PricePublicationSerializer(PublicationSerializer):
 
 
 class PricePublicationViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [AnpRead]
     serializer_class = PricePublicationSerializer
     filterset_fields = ["status", "scope"]
 

@@ -71,7 +71,7 @@ def _top(module: str) -> str:
     return module.split(".")[0]
 
 
-DJANGO_APPS = {"core", "sicro", "ingestion", "workers", "validations", "indices", "anp"}
+DJANGO_APPS = {"core", "security", "sicro", "ingestion", "workers", "validations", "indices", "anp"}
 
 
 def _violation(package: str, path: Path, module: str) -> str | None:
@@ -183,6 +183,8 @@ DOMAIN_RULES: dict[str, set[str]] = {
     "ingestion": {"validations", "indices", "anp"},
     "workers": {"core", "sicro", "ingestion", "parsers", "structures", "validations", "indices", "anp"},
     "validations": {"ingestion", "parsers", "indices", "anp"},
+    # security: autenticação da API (JWT do manifold-api); os apps usam, ele não usa ninguém.
+    "security": {"core", "sicro", "ingestion", "parsers", "workers", "validations", "indices", "anp"},
 }
 
 # Os parsers_* que um app de domínio pode importar diretamente: índices
@@ -245,6 +247,8 @@ def test_domain_dependency_rule(package):
         ("sicro", "parsers_sicro.rules", False),
         ("sicro", "validations.models", False),
         ("indices", "sicro.api.serializers", False),
+        ("sicro", "security.permissions", True),
+        ("security", "sicro.models", False),
         ("ingestion", "core.files", True),
         ("ingestion", "sicro.models", True),
         ("ingestion", "parsers.registry", True),

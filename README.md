@@ -132,3 +132,18 @@ Leitura:
 - `GET /precos-asfalticos-publicacoes/`: as planilhas recebidas (filtros `status`, `scope`).
 
 A página inicial da API (`/`) lista as rotas de todos os apps.
+
+## Acesso à API
+
+A API exige login, como no budget-engine: um JWT EdDSA emitido pelo manifold-api, no cabeçalho `Authorization: Bearer <token>`. O pricebook-engine confere a assinatura pelas chaves públicas do manifold-api (JWKS), o issuer, a audience (`pricebook-engine`), a validade e o subject (`user:<id>` ou `service:<id>`). Cada rota exige o scope de leitura do seu app:
+
+| Scope | Rotas |
+|---|---|
+| `sicro:read` | `/arquivos-base/`, `/itens/`, `/composicoes/`, `/valores-monetarios/`, `/compositions/...` e as demais do catálogo |
+| `validations:read` | `/validacoes-composicoes/` |
+| `indices:read` | `/indices-reajustamento*/` |
+| `anp:read` | `/precos-asfalticos*/` |
+
+Sem token: 401. Token sem o scope da rota: 403. JWKS fora do ar ou não configurado: 503. A página inicial (`/`) aceita qualquer token válido. O admin continua com o login do Django.
+
+No `.env`: `MANIFOLD_JWKS_URL` (por exemplo `http://127.0.0.1:8000/.well-known/jwks.json`), `MANIFOLD_JWT_ISSUER` (padrão `manifold-api`) e `MANIFOLD_JWT_AUDIENCE` (padrão `pricebook-engine`). No manifold-api, a integração que lê o pricebook-engine precisa emitir o JWT: `docs/manifold/configurar_pricebook_jwt.py`.
