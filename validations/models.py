@@ -70,6 +70,12 @@ class ValidationRequest(models.Model):
     divergent = models.IntegerField(verbose_name='Divergentes', default=0)
     failed = models.IntegerField(verbose_name='Com erro', default=0)
     summary = models.TextField(verbose_name='Resumo', blank=True, default='')
+    codes = models.JSONField(
+        verbose_name='Composições',
+        default=list,
+        blank=True,
+        help_text='Códigos das composições a validar; vazio: todas as do analítico do mês.',
+        )
 
     class Meta:
         verbose_name = 'Pedido de validação'

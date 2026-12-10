@@ -1,0 +1,59 @@
+{% extends "admin/base_site.html" %}
+
+{% block extrahead %}{{ block.super }}<meta http-equiv="refresh" content="{{ refresh }}">{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Início</a> &rsaquo; {{ title }}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p class="help">A página se atualiza sozinha a cada {{ refresh }} segundos.</p>
+
+  <h2>Workers</h2>
+  {% if any_alive %}
+    <p>Há worker rodando: as filas estão sendo processadas.</p>
+  {% else %}
+    <p class="errornote">Nenhum worker rodando: os itens ficam na fila até um worker ser iniciado
+      (<code>python manage.py run_worker</code> ou <code>./scripts/dev.sh</code>).</p>
+  {% endif %}
+  {% if workers %}
+  <table>
+    <thead><tr><th>Worker</th><th>Situação</th><th>Último sinal</th><th>Iniciado em</th><th>Backend</th></tr></thead>
+    <tbody>
+    {% for item in workers %}
+      <tr>
+        <td>{{ item.worker.worker_id }}</td>
+        <td>{% if item.alive %}<strong>rodando</strong>{% else %}parado{% endif %}</td>
+        <td>há {{ item.seconds }} s</td>
+        <td>{{ item.worker.started_at|date:"d/m/Y H:i" }}</td>
+        <td>{{ item.worker.backend }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% for name, queue, error in queues %}
+    {% if error %}
+      <h2>{{ name }}</h2>
+      <p class="errornote">Não foi possível ler esta fila: {{ error }}</p>
+    {% else %}
+      <h2>{{ queue.title }}{% if queue.url %} <a href="{{ queue.url }}" style="font-size: 0.8em">(ver todos)</a>{% endif %}</h2>
+      <p>
+        <strong>{{ queue.queued }}</strong> na fila,
+        <strong>{{ queue.running|length }}</strong> em andamento,
+        <strong>{{ queue.failures_24h }}</strong> sem sucesso nas últimas 24 h.
+      </p>
+      {% for note in queue.notes %}<p class="help">{{ note }}</p>{% endfor %}
+      {% include "admin/workers/queue_items.html" with caption="Em andamento" items=queue.running %}
+      {% include "admin/workers/queue_items.html" with caption="Próximos da fila" items=queue.next_up %}
+      {% include "admin/workers/queue_items.html" with caption="Terminados há pouco" items=queue.recent %}
+    {% endif %}
+  {% empty %}
+    <p>Nenhuma fila registrada.</p>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -41,7 +41,7 @@ python manage.py run_worker --once   # processa o que estiver na fila e sai
 
 O app `workers` separa o transporte do negócio: o `ingestion` guarda a fila (no banco) e registra no `workers` a função que a processa; o `workers` só decide quando chamá-la. O backend fica em `WORKERS_BACKEND` nos settings. Para voltar a usar Celery (com Redis ou RabbitMQ), basta um backend novo em `workers/backends/` e trocar o processo `worker` do `Procfile`; o `ingestion` não muda.
 
-Ele processa um arquivo de cada vez e nunca dois da mesma data-base ao mesmo tempo. Ctrl+C (ou o SIGTERM de um deploy) termina o arquivo atual antes de sair. Um item que fique "Em andamento" por mais de duas horas (worker morto no meio) é marcado como falha e libera a data-base. Um item ainda "Na fila" pode ser cancelado pela ação **Cancelar** em Processamentos. Detalhes: `ingestion/jobs.py`, `workers/__init__.py` e a seção 15 de [`docs/arquitetura-parser.md`](docs/arquitetura-parser.md).
+Ele processa um arquivo de cada vez e nunca dois da mesma data-base ao mesmo tempo. Ctrl+C (ou o SIGTERM de um deploy) termina o arquivo atual antes de sair. Um item que fique "Em andamento" por mais de duas horas (worker morto no meio) é marcado como falha e libera a data-base. Um item ainda "Na fila" pode ser cancelado pela ação **Cancelar** em Processamentos. A tela **Filas de processamento** (app `workers`, no admin) mostra se há worker rodando e, para cada fila, o que está em andamento, os próximos e os últimos que terminaram; ela se atualiza sozinha. Detalhes: `ingestion/jobs.py`, `workers/__init__.py` e a seção 15 de [`docs/arquitetura-parser.md`](docs/arquitetura-parser.md).
 
 ## Configuração
 
@@ -95,6 +95,6 @@ O CI (`.github/workflows/ci.yml`) roda lint e testes unitários em Python 3.10 a
 
 ## Validação das composições
 
-A validação é pedida no admin: em **Arquivos de origem**, selecione o sintético de composições (SI) de uma UF e sistema e use a ação **Validar composições (composition-engine)**. O pedido entra na fila (**Pedidos de validação**) e o worker (`run_worker`) calcula cada composição do analítico do mês no composition-engine, pelo manifold-api, e compara com o preço do SI. Diferença de até `VALIDATION_TOLERANCE` (padrão R$ 0,02) conta como validada.
+A validação é pedida no admin, de três jeitos: o botão **Validar data-base** (no topo das listas de arquivos de origem, de composições e de pedidos de validação), para todas as composições do mês em todas as UFs e sistemas ou nos escolhidos; a ação **Validar estas composições**, na lista de composições, só para as selecionadas; ou a ação **Validar composições (composition-engine)** em SIs selecionados. O pedido entra na fila (**Pedidos de validação**) e o worker (`run_worker`) calcula cada composição do analítico do mês no composition-engine, pelo manifold-api, e compara com o preço do SI. Diferença de até `VALIDATION_TOLERANCE` (padrão R$ 0,02) conta como validada.
 
 Para funcionar, no `.env`: `MANIFOLD_API_BASE_URL` e `MANIFOLD_SERVICE_TOKEN` (a credencial do Service `pricebook-engine` no manifold-api). O cadastro no manifold-api está em `docs/manifold/configurar_pricebook_validacao.py`. Em desenvolvimento, o pricebook-engine roda na porta 8003 (`./scripts/dev.sh`), a que o manifold-api usa para os dados do composition-engine.

@@ -361,3 +361,112 @@ def test_api_is_read_only_and_filterable(si):
     (row,) = divergent["results"]
     assert (row["code"], row["source_file"], row["difference"]) == ("0307732", si.pk, "5.00000")
     assert client.post(URL, {}, format="json").status_code == 405
+
+
+# ----------------------------------------------------------------------
+# Validar data-base, validar composições escolhidas e a fila no painel
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_request_for_some_compositions_validates_only_them(si):
+    jobs.enqueue(si, ["0307732"])
+    request = jobs.claim_next()
+    client = FakeClient({"0307732": "20"})
+    jobs.run_request(request, client=client)
+    request.refresh_from_db()
+
+    assert (request.status, request.total, request.codes) == ("OK", 1, ["0307732"])
+    assert [code for code, _ in client.calls] == ["0307732"]
+
+
+@pytest.mark.django_db
+def test_enqueue_with_codes_respects_active_requests(si):
+    assert jobs.enqueue(si, ["0307731", "0307732"]) is not None
+    assert jobs.enqueue(si, ["0307731"]) is None  # já coberta pelo pedido ativo
+    assert jobs.enqueue(si, ["0307733"]) is not None  # outra composição
+    assert jobs.enqueue(si) is not None  # o mês inteiro ainda não estava pedido
+    assert jobs.enqueue(si, ["0307733"]) is None  # o pedido do mês inteiro cobre
+
+
+@pytest.mark.django_db
+def test_enqueue_data_base_creates_one_request_per_si(si):
+    goias = source_file("SI", uf="GO")
+    relieved = source_file("SI", type_system="DS")
+    source_file("SI", data_base=date(2023, 8, 1))  # outro mês
+
+    created, active = jobs.enqueue_data_base("SC", JULY)
+    assert (sorted(r.source_file_id for r in created), active) == (sorted([si.pk, goias.pk, relieved.pk]), 0)
+    assert jobs.enqueue_data_base("SC", JULY) == ([], 3)
+
+    ValidationRequest.objects.all().delete()
+    created, _ = jobs.enqueue_data_base("SC", JULY, uf="DF", type_system="ON")
+    assert [r.source_file for r in created] == [si]
+
+
+@pytest.mark.django_db
+def test_enqueue_compositions_uses_each_month_and_si(si):
+    goias = source_file("SI", uf="GO")
+    selected = Composition.objects.filter(generic_item__code__in=["0307731", "0307732"])
+
+    created, skipped = jobs.enqueue_compositions(selected)
+
+    assert skipped == 0
+    assert sorted((r.source_file.uf, tuple(r.codes)) for r in created) == [
+        ("DF", ("0307731", "0307732")),
+        ("GO", ("0307731", "0307732")),
+    ]
+    assert goias.validation_requests.count() == 1
+
+
+@pytest.mark.django_db
+def test_validate_data_base_page(admin, si):
+    url = reverse("admin:validations_validationrequest_validate_data_base")
+
+    assert admin.get(url).status_code == 200
+    missing = admin.post(url, {"methodology": "SC", "data_base": "08/2023"})
+    assert missing.status_code == 200 and "Não há sintético de composições (SI) de 08/2023" in missing.content.decode()
+    invalid = admin.post(url, {"methodology": "SC", "data_base": "julho"})
+    assert "formato MM/AAAA" in invalid.content.decode()
+
+    done = admin.post(url, {"methodology": "SC", "data_base": "07/2023"}, follow=True)
+    assert "Data-base 07/2023: 1 pedido(s) de validação na fila." in done.content.decode()
+    assert [r.source_file for r in ValidationRequest.objects.all()] == [si]
+
+
+@pytest.mark.django_db
+def test_validate_buttons_and_composition_action(admin, si):
+    tool = reverse("admin:validations_validationrequest_validate_data_base")
+    for list_url in ("admin:core_sourcefile_changelist", "admin:core_composition_changelist",
+                     "admin:validations_validationrequest_changelist"):  # fmt: skip
+        assert tool in admin.get(reverse(list_url)).content.decode(), list_url
+
+    composition = Composition.objects.get(generic_item__code="0307731")
+    response = admin.post(
+        reverse("admin:core_composition_changelist"),
+        {"action": "validate_selected_compositions", "_selected_action": [composition.pk]},
+        follow=True,
+    )
+
+    assert "1 pedido(s) de validação na fila, um por mês, UF e sistema." in response.content.decode()
+    assert ValidationRequest.objects.get().codes == ["0307731"]
+    page = admin.get(reverse("admin:validations_validationrequest_changelist")).content.decode()
+    assert "0307731" in page  # coluna Escopo
+
+
+@pytest.mark.django_db
+def test_queue_status_for_the_dashboard(si):
+    from validations import queue_status
+
+    jobs.enqueue(si)
+    jobs.enqueue(source_file("SI", uf="GO"))
+    running = jobs.claim_next()
+    running.total, running.processed = 4, 1
+    running.save()
+
+    status = queue_status.describe()
+
+    assert (status.queued, len(status.running)) == (1, 1)
+    assert status.running[0].detail == "todas as composições do mês: 1/4 (25%)"
+    assert status.next_up[0].state == "Na fila"
+    assert status.url == reverse("admin:validations_validationrequest_changelist")

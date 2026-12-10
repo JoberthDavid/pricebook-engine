@@ -219,7 +219,7 @@ def test_enqueue_notifies_workers_after_commit(django_capture_on_commit_callback
 def test_worker_command_once():
     jobs.enqueue_file(make("SI"))
     with mock.patch.object(jobs, "read_content", return_value=xlsx(SI_ROWS)):
-        call_command("run_worker", "--once")
+        call_command("run_worker", "--once", "--no-heartbeat")
     assert outcomes() == [("SI", "OK")]
 
 
@@ -285,3 +285,23 @@ def test_admin_cancel_only_queued(admin_client):
     running.refresh_from_db()
     assert (queued.outcome, running.outcome) == ("CA", "AN")
     assert jobs.enqueue_file(queued.source_file) is not None  # cancelado: pode pedir de novo
+
+
+@pytest.mark.django_db
+def test_queue_status_for_the_dashboard():
+    from django.urls import reverse
+
+    from ingestion import queue_status
+
+    jobs.enqueue_file(make("SI"))
+    jobs.enqueue_file(make("MA", "NA"))
+    jobs.claim_next()
+    IngestionRun.objects.create(source_file=make("MO"), outcome="RE", finished_at=timezone.now(), summary="recusado")
+
+    status = queue_status.describe()
+
+    assert status.title == "Processamento de arquivos"
+    assert (status.queued, len(status.running), status.failures_24h) == (1, 1, 1)
+    assert status.running[0].state == "Em andamento"
+    assert [item.detail for item in status.recent] == ["recusado"]
+    assert status.url == reverse("admin:ingestion_ingestionrun_changelist")

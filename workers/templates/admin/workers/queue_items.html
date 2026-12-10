@@ -1,0 +1,16 @@
+{% if items %}
+<table style="margin-bottom: 1em; width: 100%">
+  <caption>{{ caption }}</caption>
+  <thead><tr><th>Item</th><th>Situação</th><th>Detalhe</th><th>Quando</th></tr></thead>
+  <tbody>
+  {% for item in items %}
+    <tr>
+      <td>{% if item.url %}<a href="{{ item.url }}">{{ item.label }}</a>{% else %}{{ item.label }}{% endif %}</td>
+      <td>{{ item.state }}</td>
+      <td>{{ item.detail }}</td>
+      <td>{{ item.when }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}

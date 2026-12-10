@@ -19,7 +19,8 @@ itens processou; ele precisa ser seguro para rodar em mais de um processo
 ao mesmo tempo, porque o backend não garante exclusividade.
 
 API pública (o que os outros apps podem usar): `register`, `notify`,
-`drain_all` e `Drain`. Os backends (`workers.backends.*`) são detalhe de
+`drain_all`, `Drain` e, para descrever a fila na tela "Filas de
+processamento" do admin, `QueueStatus` e `QueueItem`. Os backends (`workers.backends.*`) são detalhe de
 implementação, escolhidos pela configuração.
 
 Não importa nenhum app do projeto.
@@ -27,6 +28,7 @@ Não importa nenhum app do projeto.
 
 from __future__ import annotations
 
-from workers.registry import Drain, drain_all, notify, register, registered
+from workers.registry import Drain, drain_all, notify, register, registered, statuses
+from workers.status import QueueItem, QueueStatus
 
-__all__ = ["Drain", "drain_all", "notify", "register", "registered"]
+__all__ = ["Drain", "QueueItem", "QueueStatus", "drain_all", "notify", "register", "registered", "statuses"]

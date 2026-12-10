@@ -13,17 +13,27 @@ logger = logging.getLogger(__name__)
 Drain = Callable[[Callable[[], bool]], int]
 
 _drains: dict[str, Drain] = {}
+# Função sem argumentos que descreve a fila (workers.status.QueueStatus),
+# para a tela "Filas de processamento" do admin. Opcional.
+_statuses: dict[str, Callable] = {}
 
 
-def register(name: str, drain: Drain) -> None:
+def register(name: str, drain: Drain, status: Callable | None = None) -> None:
     """Registra a drenagem de um app (chamado no AppConfig.ready do app)."""
     if name in _drains and _drains[name] is not drain:
         raise ValueError(f"já existe uma drenagem registrada como {name!r}")
     _drains[name] = drain
+    if status is not None:
+        _statuses[name] = status
 
 
 def unregister(name: str) -> None:
     _drains.pop(name, None)
+    _statuses.pop(name, None)
+
+
+def statuses() -> dict[str, Callable]:
+    return dict(_statuses)
 
 
 def registered() -> dict[str, Drain]:

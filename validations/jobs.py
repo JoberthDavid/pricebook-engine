@@ -60,15 +60,64 @@ def tolerance() -> Decimal:
 # ----------------------------------------------------------------------
 
 
-def enqueue(source_file: SourceFile) -> ValidationRequest | None:
-    """Pede a validação das composições de um SI. None se já houver um pedido ativo."""
+def enqueue(source_file: SourceFile, codes: list[str] | None = None) -> ValidationRequest | None:
+    """
+    Pede a validação das composições de um SI: todas as do analítico do
+    mês ou só `codes`. None se já houver um pedido ativo para o SI que
+    cubra essas composições (pedir duas vezes não valida duas vezes).
+    """
     if source_file.type_file != SINTETICO:
         raise NotASynthetic("a validação é pedida num sintético de composições (SI)")
-    if ValidationRequest.objects.filter(source_file=source_file, status__in=ValidationRequest.ACTIVE).exists():
-        return None
-    request = ValidationRequest.objects.create(source_file=source_file, tolerance=tolerance())
+    codes = sorted(set(codes or []))
+    for active in ValidationRequest.objects.filter(source_file=source_file, status__in=ValidationRequest.ACTIVE):
+        if not active.codes or set(codes) <= set(active.codes) and codes:
+            return None
+    request = ValidationRequest.objects.create(source_file=source_file, tolerance=tolerance(), codes=codes)
     transaction.on_commit(workers.notify)
     return request
+
+
+def synthetics_of(methodology: str, data_base, uf: str | None = None, type_system: str | None = None):
+    """Os SI de uma data-base (todas as UFs e sistemas, ou os escolhidos)."""
+    found = SourceFile.objects.filter(methodology=methodology, data_base=data_base, type_file=SINTETICO)
+    if uf:
+        found = found.filter(uf=uf)
+    if type_system:
+        found = found.filter(type_system=type_system)
+    return found.order_by("uf", "type_system")
+
+
+def enqueue_data_base(methodology: str, data_base, uf: str | None = None, type_system: str | None = None):
+    """Pede a validação de todas as composições do mês para cada SI escolhido. Devolve (pedidos, já ativos)."""
+    synthetics = list(synthetics_of(methodology, data_base, uf, type_system))
+    created = [request for request in (enqueue(si) for si in synthetics) if request is not None]
+    return created, len(synthetics) - len(created)
+
+
+def enqueue_compositions(compositions) -> tuple[list[ValidationRequest], int]:
+    """
+    Pede a validação das composições escolhidas, em cada mês em que elas
+    estão no analítico e para cada SI (UF e sistema) desse mês. Devolve
+    (pedidos, SIs que já tinham pedido ativo).
+    """
+    by_month: dict[tuple[str, object], set[str]] = {}
+    for composition in compositions.select_related("generic_item").prefetch_related("source_files"):
+        if composition.generic_item is None:
+            continue
+        for analytic in composition.source_files.all():
+            if analytic.type_file == ANALITICO:
+                by_month.setdefault((analytic.methodology, analytic.data_base), set()).add(
+                    composition.generic_item.code
+                )
+    created, skipped = [], 0
+    for (methodology, data_base), codes in sorted(by_month.items(), key=lambda item: (item[0][0], item[0][1])):
+        for si in synthetics_of(methodology, data_base):
+            request = enqueue(si, sorted(codes))
+            if request is None:
+                skipped += 1
+            else:
+                created.append(request)
+    return created, skipped
 
 
 # ----------------------------------------------------------------------
@@ -171,9 +220,17 @@ def run_request(
         monetary_base_date=source_file.data_base,
         reference_base_date=source_file.data_base,
     )
-    compositions = list(compositions_of_month(source_file))
+    compositions = compositions_of_month(source_file)
+    if request.codes:
+        compositions = compositions.filter(generic_item__code__in=request.codes)
+    compositions = list(compositions)
     if not compositions:
-        _finish(request, ValidationRequest.FALHA, "nenhuma composição do analítico deste mês; ingira o analítico antes")
+        message = (
+            "nenhuma das composições pedidas está no analítico deste mês"
+            if request.codes
+            else "nenhuma composição do analítico deste mês; ingira o analítico antes"
+        )
+        _finish(request, ValidationRequest.FALHA, message)
         return
 
     done = set(request.results.values_list("composition_id", flat=True))

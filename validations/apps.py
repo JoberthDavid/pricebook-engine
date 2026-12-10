@@ -7,7 +7,7 @@ class ValidationsConfig(AppConfig):
 
     def ready(self) -> None:
         import workers
-        from validations import jobs
+        from validations import jobs, queue_status
 
         # O worker (app workers) processa os pedidos de validação.
-        workers.register("validations", jobs.drain)
+        workers.register("validations", jobs.drain, status=queue_status.describe)

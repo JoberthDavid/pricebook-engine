@@ -12,6 +12,7 @@ se registram aqui, no admin.py de cada um:
     admin_extensions.add_inline(Composition, MeuInline)
     admin_extensions.add_readonly_field(Composition, minha_funcao)
     admin_extensions.add_action(SourceFile, minha_acao)   # decorada com @admin.action
+    admin_extensions.add_object_tool(SourceFile, "Rótulo", "admin:nome_da_url")  # botão no topo da lista
 
 Os admins do core (ExtensibleAdmin) somam esses itens aos seus na hora
 de montar cada tela.
@@ -27,6 +28,7 @@ _list_filters: dict[type, list] = defaultdict(list)
 _inlines: dict[type, list] = defaultdict(list)
 _readonly_fields: dict[type, list] = defaultdict(list)
 _actions: dict[type, list] = defaultdict(list)
+_object_tools: dict[type, list] = defaultdict(list)
 
 
 def _add(registry: dict, model: type, item) -> None:
@@ -52,8 +54,32 @@ def add_action(model: type, action) -> None:
     _add(_actions, model, action)
 
 
+def add_object_tool(model: type, label: str, url_name: str) -> None:
+    """Botão no topo da lista do model, ao lado de "Adicionar", que leva a `url_name`."""
+    _add(_object_tools, model, (label, url_name))
+
+
+def object_tools(model: type) -> list[tuple[str, str]]:
+    """(rótulo, endereço) dos botões registrados para o model."""
+    from django.urls import NoReverseMatch, reverse
+
+    tools = []
+    for label, url_name in _object_tools[model]:
+        try:
+            tools.append((label, reverse(url_name)))
+        except NoReverseMatch:
+            pass
+    return tools
+
+
 class ExtensibleAdmin(admin.ModelAdmin):
-    """ModelAdmin do catálogo que aceita filtros, inlines, campos e ações de outros apps."""
+    """ModelAdmin do catálogo que aceita filtros, inlines, campos, ações e botões de outros apps."""
+
+    change_list_template = "admin/core/extensible_change_list.html"
+
+    def changelist_view(self, request, extra_context=None):
+        extra_context = {"extension_tools": object_tools(self.model), **(extra_context or {})}
+        return super().changelist_view(request, extra_context)
 
     def get_actions(self, request):
         actions = super().get_actions(request)

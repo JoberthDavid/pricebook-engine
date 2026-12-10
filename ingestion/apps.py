@@ -13,8 +13,9 @@ class IngestionConfig(AppConfig):
 
     def ready(self) -> None:
         import workers
-        from ingestion import jobs
+        from ingestion import jobs, queue_status
 
         # O app workers chama esta drenagem quando houver trabalho (o
-        # backend decide como: polling, Celery...).
-        workers.register("ingestion", jobs.drain)
+        # backend decide como: polling, Celery...); `status` descreve a
+        # fila na tela "Filas de processamento" do admin.
+        workers.register("ingestion", jobs.drain, status=queue_status.describe)

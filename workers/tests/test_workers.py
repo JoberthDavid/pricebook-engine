@@ -103,7 +103,127 @@ def test_worker_command_uses_the_backend(settings, capsys):
 
     settings.WORKERS_BACKEND = "workers.tests.test_workers.FakeBackend"
     with mock.patch.object(FakeBackend, "run", return_value=5) as run:
-        call_command("run_worker", "--once", "--interval", "2")
+        call_command("run_worker", "--once", "--interval", "2", "--no-heartbeat")
 
     assert run.call_args.kwargs["once"] is True and run.call_args.kwargs["interval"] == 2
     assert "5 item(ns) processado(s)" in capsys.readouterr().out
+
+
+# ----------------------------------------------------------------------
+# Situação das filas, sinal de vida e a tela "Filas de processamento"
+# ----------------------------------------------------------------------
+
+
+def test_register_with_status(only, monkeypatch):
+    monkeypatch.setattr(registry, "_statuses", {})
+
+    def describe():
+        return workers.QueueStatus(title="Fila A", queued=2)
+
+    workers.register("a", lambda should_stop: 0, status=describe)
+
+    assert workers.statuses() == {"a": describe}
+    registry.unregister("a")
+    assert workers.statuses() == {}
+
+
+@pytest.mark.django_db
+def test_heartbeat_marks_the_worker_alive_and_forgets_it():
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from workers import heartbeat
+    from workers.models import WorkerHeartbeat
+
+    started = timezone.now()
+    heartbeat.beat("maquina:123", "PollingBackend", started)
+    heartbeat.beat("maquina:123", "PollingBackend", started)  # atualiza, não duplica
+
+    (row,) = WorkerHeartbeat.objects.all()
+    assert (row.hostname, row.pid, row.backend) == ("maquina", 123, "PollingBackend")
+    assert list(heartbeat.alive()) == [row]
+    assert list(heartbeat.alive(now=timezone.now() + heartbeat.ALIVE_FOR + timedelta(seconds=1))) == []
+
+    heartbeat.forget("maquina:123")
+    assert not WorkerHeartbeat.objects.exists()
+
+
+@pytest.mark.django_db
+def test_heartbeat_thread_beats_and_cleans_up_on_stop():
+    from workers.heartbeat import HeartbeatThread
+    from workers.models import WorkerHeartbeat
+
+    thread = HeartbeatThread("PollingBackend", interval=0.05)
+    with mock.patch("workers.heartbeat.beat") as beat, mock.patch("workers.heartbeat.forget") as forget:
+        thread.start()
+        thread._stop_event.wait(0.2)
+        thread.stop()
+
+    assert beat.call_count >= 1
+    forget.assert_called_once_with(thread.identifier)
+    assert not thread.is_alive()
+    assert not WorkerHeartbeat.objects.exists()
+
+
+@pytest.fixture
+def admin_page(admin_client, settings):
+    from ingestion.tests.test_upload import TEST_STORAGES
+
+    settings.STORAGES = TEST_STORAGES
+    return admin_client
+
+
+@pytest.mark.django_db
+def test_dashboard_shows_workers_and_queues(admin_page, monkeypatch):
+    from datetime import timedelta
+
+    from django.urls import reverse
+    from django.utils import timezone
+
+    from workers import heartbeat
+
+    def broken():
+        raise RuntimeError("tabela sumiu")
+
+    def describe():
+        return workers.QueueStatus(
+            title="Fila de teste",
+            queued=3,
+            running=(workers.QueueItem("arquivo SI", "Em andamento", "10/100 (10%)", "/x/", "10/12/2026 08:00"),),
+            next_up=(workers.QueueItem("arquivo AN", "Na fila"),),
+            failures_24h=1,
+            notes=("Uma nota.",),
+        )
+
+    monkeypatch.setattr(registry, "_statuses", {"teste": describe, "quebrada": broken})
+    now = timezone.now()
+    heartbeat.beat("vivo:1", "PollingBackend", now)
+    heartbeat.beat("parado:2", "PollingBackend", now)
+    from workers.models import WorkerHeartbeat
+
+    WorkerHeartbeat.objects.filter(worker_id="parado:2").update(last_seen=now - timedelta(minutes=5))
+
+    page = admin_page.get(reverse("admin:workers_workerheartbeat_changelist"))
+
+    assert page.status_code == 200
+    text = page.content.decode()
+    assert "Filas de processamento" in text and "Há worker rodando" in text
+    assert "vivo:1" in text and "parado:2" in text and "rodando" in text and "parado" in text
+    assert "Fila de teste" in text and "<strong>3</strong> na fila" in text
+    assert "10/100 (10%)" in text and "arquivo AN" in text and "Uma nota." in text
+    assert "Não foi possível ler esta fila: RuntimeError: tabela sumiu" in text
+
+
+@pytest.mark.django_db
+def test_dashboard_warns_when_no_worker_is_running(admin_page, monkeypatch):
+    from django.urls import reverse
+
+    monkeypatch.setattr(registry, "_statuses", {})
+    text = admin_page.get(reverse("admin:workers_workerheartbeat_changelist")).content.decode()
+    assert "Nenhum worker rodando" in text and "Nenhuma fila registrada" in text
+
+
+def test_project_queues_are_described():
+    """O ingestion e o validations registram a descrição das suas filas."""
+    assert {"ingestion", "validations"} <= set(workers.statuses())

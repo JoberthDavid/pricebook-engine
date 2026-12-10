@@ -19,6 +19,7 @@ from django.core.management.base import BaseCommand
 import workers
 from workers.backends import get_backend
 from workers.backends.polling import POLL_INTERVAL
+from workers.heartbeat import HeartbeatThread
 
 
 class Command(BaseCommand):
@@ -27,13 +28,18 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--once", action="store_true", help="processa o que houver e sai")
         parser.add_argument(
+            "--no-heartbeat",
+            action="store_true",
+            help="não grava o sinal de vida (a tela Filas de processamento não mostra este worker)",
+        )
+        parser.add_argument(
             "--interval",
             type=float,
             default=POLL_INTERVAL,
             help=f"segundos entre consultas quando não há trabalho (padrão: {POLL_INTERVAL})",
         )
 
-    def handle(self, *args, once: bool, interval: float, **options):
+    def handle(self, *args, once: bool, interval: float, no_heartbeat: bool = False, **options):
         if not logging.getLogger().handlers:
             logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
         for name in ("workers", *workers.registered()):
@@ -53,5 +59,12 @@ class Command(BaseCommand):
         backend = get_backend()
         names = ", ".join(workers.registered()) or "nenhuma"
         self.stdout.write(f"worker iniciado ({type(backend).__name__}; filas: {names}; consulta a cada {interval:g} s)")
-        done = backend.run(once=once, interval=interval, should_stop=lambda: stop["requested"])
+        heartbeat = None if no_heartbeat else HeartbeatThread(type(backend).__name__)
+        if heartbeat is not None:
+            heartbeat.start()  # sinal de vida para a tela "Filas de processamento"
+        try:
+            done = backend.run(once=once, interval=interval, should_stop=lambda: stop["requested"])
+        finally:
+            if heartbeat is not None:
+                heartbeat.stop()
         self.stdout.write(f"worker encerrado; {done} item(ns) processado(s)")
