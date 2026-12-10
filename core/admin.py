@@ -20,7 +20,7 @@ from core.models import (
     WorkmanItem,
 )
 
-admin.site.site_header = "SICRO"
+admin.site.site_header = "CATÁLOGO DE PREÇOS"
 admin.site.index_title = "API custos"
 admin.site.site_title = "Administração"
 
