@@ -30,8 +30,19 @@ python manage.py migrate --noinput
 python -u manage.py run_worker > >(sed -u 's/^/[worker] /') 2>&1 &
 WORKER_PID=$!  # PID do próprio worker (a saída vai para o sed por substituição de processo)
 
+# Se o worker parar (erro na inicialização, por exemplo), o servidor
+# continua no ar, mas nada da fila é processado: avisa bem visível.
+(
+    while kill -0 "$WORKER_PID" 2>/dev/null; do sleep 5; done
+    echo
+    echo "[worker] *** O WORKER PAROU: a fila não será processada. Veja o erro acima com o prefixo [worker]."
+    echo "[worker] *** Corrija e rode ./scripts/dev.sh de novo (ou python manage.py run_worker em outro terminal)."
+) &
+WATCH_PID=$!
+
 stop() {
     trap - INT TERM EXIT
+    kill "$WATCH_PID" 2>/dev/null || true
     echo
     echo "Encerrando o worker..."
     kill -TERM "$WORKER_PID" 2>/dev/null || true  # termina o arquivo em processamento e sai
