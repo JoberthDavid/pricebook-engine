@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from django.test import TestCase
 
-from core.models import (
+from sicro.models import (
     SourceFile,
     GenericItem,
     GenericDescription,
@@ -13,7 +13,7 @@ from core.models import (
     Unit,
 )
 
-from core.usefuls.choices import (
+from sicro.usefuls.choices import (
     SICRO,
     GOIAS,
     DISTRITO_FEDERAL,
@@ -42,7 +42,6 @@ class SourceFileFilterTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base=date(2023, 7, 1),
-            source_file="si_2023.xlsx",
             type_system=ONERADO,
             type_file=SINTETICO,
             status=True,
@@ -52,7 +51,6 @@ class SourceFileFilterTests(TestCase):
             methodology=SICRO,
             uf=DISTRITO_FEDERAL,
             data_base=date(2024, 7, 1),
-            source_file="si_2024.xlsx",
             type_system=DESONERADO,
             type_file=ANALITICO,
             status=True,
@@ -141,7 +139,6 @@ class GenericItemFilterTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base=date(2023, 7, 1),
-            source_file="ma_2023.xlsx",
             type_system=ONERADO,
             type_file=MATERIAL,
             status=True,
@@ -151,7 +148,6 @@ class GenericItemFilterTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base=date(2024, 7, 1),
-            source_file="ma_2024.xlsx",
             type_system=ONERADO,
             type_file=MATERIAL,
             status=True,
@@ -259,7 +255,6 @@ class GenericDescriptionFilterTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base=date(2023, 7, 1),
-            source_file="ma_2023.xlsx",
             type_system=ONERADO,
             type_file=MATERIAL,
             status=True,
@@ -359,7 +354,6 @@ class MonetaryValueFilterTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base=date(2023, 7, 1),
-            source_file="ma_2023.xlsx",
             type_system=ONERADO,
             type_file=MATERIAL,
             status=True,
@@ -369,7 +363,6 @@ class MonetaryValueFilterTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base=date(2024, 7, 1),
-            source_file="ma_2024.xlsx",
             type_system=ONERADO,
             type_file=MATERIAL,
             status=True,
@@ -493,7 +486,6 @@ class CompositionFilterTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base=date(2023, 7, 1),
-            source_file="si_2023.xlsx",
             type_system=ONERADO,
             type_file=ANALITICO,
             status=True,
@@ -585,13 +577,13 @@ def test_monetary_values_filter_by_uf():
 
     from rest_framework.test import APIClient
 
-    from core.models import GenericItem, MonetaryValue, SourceFile, Unit
+    from sicro.models import GenericItem, MonetaryValue, SourceFile, Unit
 
     unit = Unit.objects.create(unit="kg")
     item = GenericItem.objects.create(code="M0001")
     for uf, value in (("DF", "1.00"), ("GO", "2.00")):
         sf = SourceFile.objects.create(
-            methodology="SC", uf=uf, type_system="NA", type_file="MA", data_base=date(2023, 7, 1), source_file=f"{uf}.xlsx"
+            methodology="SC", uf=uf, type_system="NA", type_file="MA", data_base=date(2023, 7, 1)
         )
         MonetaryValue.objects.create(
             generic_item=item, source_file=sf, monetary_value=Decimal(value), unit=unit,

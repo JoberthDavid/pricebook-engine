@@ -68,8 +68,9 @@ class AdjustmentIndexAdmin(admin.ModelAdmin):
 class IndexPublicationAdmin(admin.ModelAdmin):
     list_display = ['original_name', 'status', 'meses', 'values_count', 'new_values', 'revised_values', 'avisos', 'uploaded_at', 'finished_at']
     list_filter = ['status']
-    search_fields = ['original_name', 'summary']
-    readonly_fields = [f.name for f in IndexPublication._meta.fields if f.name != 'issues'] + ['problemas']
+    search_fields = ['upload__original_name', 'summary']
+    list_select_related = ['upload']
+    readonly_fields = ['original_name', 'uploaded_at'] + [f.name for f in IndexPublication._meta.fields if f.name != 'issues'] + ['problemas']
     exclude = ['issues']
     actions = ['reprocess']
     change_list_template = "admin/indices/indexpublication/change_list.html"

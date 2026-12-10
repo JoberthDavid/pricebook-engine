@@ -10,9 +10,10 @@ Cada app cuida de um domínio:
 
 | App | Conteúdo |
 |---|---|
-| `core` | O catálogo do scraper: models e migrations de arquivos de origem, itens, descrições, valores, composições e insumos. Não depende de nenhum outro app |
+| `core` | Arquivos recebidos de todas as fontes (`core.File`: arquivo, nome original, SHA-256, formato, tamanho, fonte), a recusa de conteúdo repetido e as extensões de admin. Não depende de nenhum outro app |
+| `sicro` | Catálogo do SICRO: arquivos de origem (o que cada relatório é: metodologia, UF, data-base, sistema e tipo, apontando para o `core.File`), itens, descrições, valores, composições e insumos |
 | `api` | API REST de consulta: viewsets, serializers, filtros e rotas |
-| `ingestion` | Entrada das planilhas: fila e histórico de processamento (models próprios), gravação, admin do `SourceFile` e testes de referência |
+| `ingestion` | Entrada das planilhas: fila e histórico de processamento (models próprios), gravação, telas de envio do SICRO e testes de referência |
 | `workers` | Execução em segundo plano, independente do negócio: registro de filas, backend trocável (hoje polling) e o comando `run_worker` |
 | `validations` | Validação das composições: pedidos na fila (ação no admin, num SI), chamada ao composition-engine pelo manifold-api, comparação com o preço do SI e leitura em `/validacoes-composicoes/` |
 | `indices` | Índices de reajustamento do DNIT: séries, grafias, valores mensais e revisões; envio dos PDFs (ou zip) no admin, fila no worker e leitura em `/indices-reajustamento/` |
@@ -72,7 +73,7 @@ Em produção (Railway), os processos estão no `Procfile`. O processo `web` apl
 
 ## Migrations
 
-Cada app com models tem as suas migrations versionadas (`core/migrations`, `ingestion/migrations`, `validations/migrations`, `workers/migrations`, `indices/migrations`, `anp/migrations`). Ao alterar um `models.py`, gere a migration e faça commit dela junto com a mudança:
+Cada app com models tem as suas migrations versionadas (`core/migrations`, `sicro/migrations`, `ingestion/migrations`, `validations/migrations`, `workers/migrations`, `indices/migrations`, `anp/migrations`). Ao alterar um `models.py`, gere a migration e faça commit dela junto com a mudança:
 
 ```bash
 python manage.py makemigrations

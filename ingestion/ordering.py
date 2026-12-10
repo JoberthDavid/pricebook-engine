@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from core.models import SourceFile
+from sicro.models import SourceFile
 from structures.choices import (
     ANALITICO,
     DESONERADO,

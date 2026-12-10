@@ -22,7 +22,7 @@ from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import resolve
 
-from core.models import (
+from sicro.models import (
     SourceFile,
     Unit,
     GenericItem,
@@ -36,7 +36,7 @@ from core.models import (
     TransportItem,
 )
 
-from core.usefuls.choices import (
+from sicro.usefuls.choices import (
     SICRO,
     SINAPI,
     ANALITICO,
@@ -87,7 +87,6 @@ def create_source_file(
     return SourceFile.objects.create(
         methodology=methodology,
         data_base=data_base,
-        source_file=file_name,
         uf=uf,
         type_system=type_system,
         type_file=type_file,
@@ -314,26 +313,6 @@ class SourceFileModelTests(TestCase):
             source_analitico.pk,
             source_sintetico.pk,
         )
-
-    def test_file_extension_validator_accepts_xlsx(self):
-        source_file = SourceFile(
-            methodology=SICRO,
-            data_base=DATA_BASE_2023_07,
-            source_file=SimpleUploadedFile(
-                "arquivo.xlsx",
-                b"conteudo",
-                content_type=(
-                    "application/vnd.openxmlformats-officedocument."
-                    "spreadsheetml.sheet"
-                ),
-            ),
-            uf=GOIAS,
-            type_system=ONERADO,
-            type_file=ANALITICO,
-        )
-
-        # Não deve gerar ValidationError relacionado à extensão.
-        source_file.full_clean()
 
 
 # ============================================================================

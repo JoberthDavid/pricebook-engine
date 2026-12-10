@@ -42,7 +42,8 @@ from django.db import transaction
 from django.utils import timezone
 
 import workers
-from core.models import SourceFile
+from core import files
+from sicro.models import SourceFile
 from ingestion import history, ordering, pipeline
 from ingestion.models import IngestionRun
 from structures.choices import ANALITICO
@@ -145,8 +146,7 @@ def claim_next(now=None) -> IngestionRun | None:
 
 def read_content(source_file: SourceFile) -> bytes:
     """Bytes do arquivo, pelo storage configurado (S3 em produção)."""
-    with source_file.source_file.open("rb") as handle:
-        return handle.read()
+    return files.read(source_file.upload)
 
 
 def run_job(run: IngestionRun) -> bool:

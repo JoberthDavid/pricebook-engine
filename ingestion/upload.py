@@ -10,8 +10,8 @@ Envio de todos os arquivos de uma data-base de uma vez (fase 9b).
   envio nem no banco (restrição unique_synthetic_per_uf);
 - o conteúdo não é idêntico (mesmo SHA-256) ao de um arquivo já enviado.
 
-`describe` calcula o que o SourceFile guarda do envio: nome original,
-SHA-256 e formato.
+O arquivo em si (nome original, SHA-256, formato) é gravado no core
+(core.files.store); o SourceFile aponta para ele.
 
 Relatórios reconhecidos que o sistema não ingere (Encargos Sociais,
 Origem de Preços) são ignorados e listados. O analítico também é
@@ -23,31 +23,25 @@ nada é gravado (tudo ou nada); quem grava é o admin, com o plano pronto.
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass, field
 from datetime import date
 
-from core.models import SourceFile
+from core import files
+from core.models import SICRO as SICRO_FILES
+from sicro.models import SourceFile
 from parsers import formats, registry
 from parsers.base import Identification, ReadError
 from structures.choices import ANALITICO
 
 
-def describe(content: bytes, name: str) -> dict[str, str]:
-    """Campos do SourceFile que vêm do arquivo enviado."""
-    return {
-        "original_name": name.replace("\\", "/").rsplit("/", 1)[-1][:255],
-        "sha256": hashlib.sha256(content).hexdigest(),
-        "file_format": formats.detect(content) or "",
-    }
+def describe(content: bytes, name: str) -> dict:
+    """O que o core guarda do arquivo enviado (nome original, SHA-256, formato, tamanho)."""
+    return files.describe(content, name)
 
 
-def identical_to(sha256: str, *, exclude_pk: int | None = None) -> SourceFile | None:
-    """O SourceFile já gravado com o mesmo conteúdo, se houver."""
-    found = SourceFile.objects.filter(sha256=sha256)
-    if exclude_pk is not None:
-        found = found.exclude(pk=exclude_pk)
-    return found.first()
+def identical_to(sha256: str, *, exclude_pk: int | None = None):
+    """O arquivo (core.File) já gravado com o mesmo conteúdo, se houver."""
+    return files.identical(sha256, exclude_pk=exclude_pk)
 
 
 @dataclass
@@ -170,19 +164,21 @@ def plan_upload(files, *, methodology: str, uf: str, data_base: date) -> UploadP
 
 
 def create_source_files(plan: UploadPlan, *, uf: str) -> list[SourceFile]:
-    """Cria os SourceFile do plano (o upload para o S3 acontece no save)."""
+    """Grava os arquivos no core (o upload para o S3 acontece aqui) e cria os SourceFile do plano."""
     created = []
     for planned in plan.to_create:
         i = planned.identification
         planned.uploaded.seek(0)
+        stored = files.store(SICRO_FILES, planned.name, planned.uploaded.read())
+        if not stored.ok:  # o plano já conferiu; só acontece com dois envios ao mesmo tempo
+            raise ValueError(f"{planned.name}: {stored.message}")
         source_file = SourceFile(
             methodology=i.methodology,
             uf=uf,
             type_system=i.type_system,
             type_file=i.type_file,
             data_base=i.data_base,
-            source_file=planned.uploaded,
-            **planned.details,
+            upload=stored.file,
         )
         source_file.save()
         created.append(source_file)

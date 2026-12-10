@@ -14,7 +14,7 @@ from unittest import mock
 
 import pytest
 
-from core.models import GenericDescription, GenericItem, MonetaryValue, SourceFile, Unit
+from sicro.models import GenericDescription, GenericItem, MonetaryValue, SourceFile, Unit
 from ingestion import jobs, pipeline
 from parsers.testing import xlsx as make_xlsx
 
@@ -34,7 +34,6 @@ def source_file(type_file="SI", type_system="ON", name=None) -> SourceFile:
         type_system=type_system,
         type_file=type_file,
         data_base=DATA_BASE,
-        source_file=name or f"teste/{type_file}-{type_system}.xlsx",
     )
 
 
@@ -232,7 +231,7 @@ def small_data_base():
 
 @pytest.mark.django_db
 def test_analytic_is_written_like_the_old_path():
-    from core.models import (
+    from sicro.models import (
         AuxiliaryActivityItem,
         Composition,
         EquipmentItem,
@@ -280,7 +279,7 @@ def test_analytic_is_written_like_the_old_path():
 
 @pytest.mark.django_db
 def test_analytic_with_unknown_code_is_refused_and_nothing_is_written():
-    from core.models import Composition, MaterialItem
+    from sicro.models import Composition, MaterialItem
 
     an = small_data_base()
     with pytest.raises(pipeline.IngestionRefused) as refused:
@@ -305,7 +304,7 @@ def test_analytic_that_skips_bad_compositions_writes_the_others():
     """Analítico em PDF: composição com referência ausente é pulada, com aviso."""
     from dataclasses import replace
 
-    from core.models import Composition
+    from sicro.models import Composition
 
     an = small_data_base()
     parsed = pipeline.parse(xlsx(analytic_rows()), an)

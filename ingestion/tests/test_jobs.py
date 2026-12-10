@@ -12,7 +12,7 @@ import pytest
 from django.core.management import call_command
 from django.utils import timezone
 
-from core.models import SourceFile
+from sicro.models import SourceFile
 from ingestion import jobs
 from ingestion.models import IngestionRun
 from ingestion.admin import SourceFileAdmin
@@ -162,13 +162,13 @@ def test_storage_failure_is_recorded():
 
 @pytest.mark.django_db
 def test_read_content_uses_the_storage(settings):
-    from django.core.files.base import ContentFile
-
+    from core import files
     from ingestion.tests.test_upload import TEST_STORAGES
 
     settings.STORAGES = TEST_STORAGES
     si = make("SI")
-    si.source_file.save("SI.xlsx", ContentFile(b"conteudo"), save=True)
+    si.upload = files.store("sicro", "SI.xlsx", b"conteudo").file
+    si.save()
 
     assert jobs.read_content(si) == b"conteudo"
 

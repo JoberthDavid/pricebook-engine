@@ -11,8 +11,9 @@ processamento) e o filtro "problemas no último processamento" nas telas
 do catálogo (itens, composições e valores), acrescentado por
 core.admin_extensions.
 
-O SourceFile continua no core, então no admin ele aparece na mesma seção
-de antes. O título do site é definido em core/admin.py.
+O SourceFile é do app sicro, então no admin ele aparece na seção SICRO.
+O arquivo em si fica no core (Arquivos). O título do site é definido em
+core/admin.py.
 """
 
 from django.contrib import admin, messages
@@ -26,8 +27,9 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.utils.translation import ngettext
 
-from core import admin_extensions
-from core.models import Composition, GenericItem, MonetaryValue, SourceFile
+from core import admin_extensions, files
+from core.models import SICRO as SICRO_FILES
+from sicro.models import Composition, GenericItem, MonetaryValue, SourceFile
 from ingestion import jobs, upload
 from ingestion.forms import DataBaseUploadForm, SourceFileAdminForm
 from ingestion.models import IngestionIssue, IngestionRun
@@ -62,14 +64,15 @@ class SourceFileAdmin(admin_extensions.ExtensibleAdmin):
 
     form = SourceFileAdminForm
     list_display = [ str, 'original_name', 'file_format', 'uploaded_at', 'status', 'last_ingestion']
-    list_filter = ['status', 'file_format', 'type_file', 'uf']
-    search_fields = ['original_name', 'sha256']
+    list_filter = ['status', 'upload__file_format', 'type_file', 'uf']
+    search_fields = ['upload__original_name', 'upload__sha256']
+    list_select_related = ['upload']
     readonly_fields = ['original_name', 'sha256', 'file_format', 'uploaded_at']
     inlines = [IngestionRunInline]
     order_by = 'data_base'
     date_hierarchy = 'data_base'
     actions = ['process_data_bases', 'process_file',]
-    change_list_template = "admin/core/sourcefile/change_list.html"
+    change_list_template = "admin/sicro/sourcefile/change_list.html"
 
     # ------------------------------------------------------------------
     # Enviar data-base: vários arquivos num só request (fase 9b)
@@ -80,14 +83,14 @@ class SourceFileAdmin(admin_extensions.ExtensibleAdmin):
             path(
                 "enviar-data-base/",
                 self.admin_site.admin_view(self.upload_data_base_view),
-                name="core_sourcefile_upload_data_base",
+                name="sicro_sourcefile_upload_data_base",
             ),
         ]
         return custom + super().get_urls()
 
     def upload_data_base_view(self, request: HttpRequest):
         if not self.has_add_permission(request):
-            return redirect(reverse("admin:core_sourcefile_changelist"))
+            return redirect(reverse("admin:sicro_sourcefile_changelist"))
 
         plan = None
         form = DataBaseUploadForm(request.POST or None, request.FILES or None)
@@ -113,7 +116,7 @@ class SourceFileAdmin(admin_extensions.ExtensibleAdmin):
                 if plan.ignored:
                     text += " Ignorados: " + "; ".join(f"{name} ({reason})" for name, reason in plan.ignored) + "."
                 self.message_user(request, f"{text} {WORKER_HINT}", messages.SUCCESS)
-                return redirect(reverse("admin:core_sourcefile_changelist"))
+                return redirect(reverse("admin:sicro_sourcefile_changelist"))
 
         context = {
             **self.admin_site.each_context(request),
@@ -122,12 +125,20 @@ class SourceFileAdmin(admin_extensions.ExtensibleAdmin):
             "form": form,
             "plan": plan,
         }
-        return TemplateResponse(request, "admin/core/sourcefile/upload_data_base.html", context)
+        return TemplateResponse(request, "admin/sicro/sourcefile/upload_data_base.html", context)
 
     def save_model(self, request, obj, form, change):
-        for name, value in getattr(form, "details", {}).items():
-            setattr(obj, name, value)
+        """O arquivo novo vai para o core; o anterior, se havia, é apagado."""
+        content = getattr(form, "content", None)
+        previous = obj.upload if change else None
+        if content is not None:
+            stored = files.store(SICRO_FILES, form.cleaned_data["arquivo"].name, content)
+            if not stored.ok:
+                raise ValueError(stored.message)
+            obj.upload = stored.file
         super().save_model(request, obj, form, change)
+        if previous is not None and previous.pk != obj.upload_id:
+            previous.delete()
 
     @admin.display(description='Último processamento')
     def last_ingestion(self, obj: SourceFile):

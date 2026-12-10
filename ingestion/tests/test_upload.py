@@ -14,7 +14,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils.datastructures import MultiValueDict
 
-from core.models import SourceFile
+from core import files as core_files
+from sicro.models import SourceFile
 from ingestion.models import IngestionRun
 from ingestion import upload
 from ingestion.forms import UF_CHOICES, DataBaseUploadForm
@@ -88,7 +89,7 @@ def test_repeated_in_upload_or_already_in_database():
     assert not repeated.ok and "repetido no envio" in repeated.errors[0][1]
 
     SourceFile.objects.create(
-        methodology="SC", uf="DF", type_system="ON", type_file="SI", data_base=DATA_BASE, source_file="x.xlsx"
+        methodology="SC", uf="DF", type_system="ON", type_file="SI", data_base=DATA_BASE
     )
     existing = plan(real_files({"SI.xlsx"}))
     assert not existing.ok and "já existe para esta UF e data-base" in existing.errors[0][1]
@@ -102,7 +103,7 @@ def test_repeated_in_upload_or_already_in_database():
 def test_analytic_is_ignored_when_the_month_structure_already_exists():
     """O analítico é a estrutura do mês, igual em todas as UFs: entra uma vez só."""
     existing = SourceFile.objects.create(
-        methodology="SC", uf="GO", type_system="DS", type_file="AN", data_base=DATA_BASE, source_file="an-go.xlsx"
+        methodology="SC", uf="GO", type_system="DS", type_file="AN", data_base=DATA_BASE
     )
     result = plan(real_files({"SI.xlsx", "AN.xlsx"}))
 
@@ -124,14 +125,14 @@ def test_second_analytic_in_the_same_upload_is_ignored():
 
 
 @pytest.mark.django_db
-def test_identical_content_already_sent_is_refused():
+def test_identical_content_already_sent_is_refused(settings):
+    settings.STORAGES = TEST_STORAGES
     (si,) = real_files({"SI.xlsx"})
     si.seek(0)
-    details = upload.describe(si.read(), "qualquer.xlsx")
-    sent = SourceFile.objects.create(
-        methodology="SC", uf="DF", type_system="ON", type_file="SI", data_base=date(2023, 8, 1),
-        source_file="y.xlsx", **details,
-    )  # fmt: skip
+    sent = core_files.store("sicro", "qualquer.xlsx", si.read()).file
+    SourceFile.objects.create(
+        methodology="SC", uf="DF", type_system="ON", type_file="SI", data_base=date(2023, 8, 1), upload=sent
+    )
 
     result = plan(real_files({"SI.xlsx"}))
 
@@ -144,6 +145,7 @@ def test_describe():
         "original_name": "SI.pdf",
         "sha256": hashlib.sha256(b"%PDF-1.4 ...").hexdigest(),
         "file_format": "pdf",
+        "size": 12,
     }
 
 
@@ -157,15 +159,15 @@ def test_admin_single_file_form_fills_details_and_refuses_identical(admin_client
         "ingestion_runs-TOTAL_FORMS": "0", "ingestion_runs-INITIAL_FORMS": "0",
         "ingestion_runs-MIN_NUM_FORMS": "0", "ingestion_runs-MAX_NUM_FORMS": "1000",
     }  # fmt: skip
-    url = reverse("admin:core_sourcefile_add")
+    url = reverse("admin:sicro_sourcefile_add")
 
-    response = admin_client.post(url, {**data, "source_file": SimpleUploadedFile("SI.xlsx", content)})
+    response = admin_client.post(url, {**data, "arquivo": SimpleUploadedFile("SI.xlsx", content)})
     assert response.status_code == 302, response.content.decode()[:2000]
     created = SourceFile.objects.get()
     assert (created.original_name, created.file_format) == ("SI.xlsx", "xlsx") and len(created.sha256) == 64
 
     again = admin_client.post(
-        url, {**data, "data_base": "2023-08-01", "source_file": SimpleUploadedFile("SI.xlsx", content)}
+        url, {**data, "data_base": "2023-08-01", "arquivo": SimpleUploadedFile("SI.xlsx", content)}
     )
     assert again.status_code == 200 and "Conteúdo idêntico" in again.content.decode()
     assert SourceFile.objects.count() == 1
@@ -229,12 +231,12 @@ def test_acre_label_is_fixed_in_the_form():
 @pytest.mark.django_db
 def test_admin_page_and_link(admin_client, settings):
     settings.STORAGES = TEST_STORAGES
-    url = reverse("admin:core_sourcefile_upload_data_base")
+    url = reverse("admin:sicro_sourcefile_upload_data_base")
 
     page = admin_client.get(url)
     assert page.status_code == 200 and b"Enviar e processar" in page.content
 
-    changelist = admin_client.get(reverse("admin:core_sourcefile_changelist"))
+    changelist = admin_client.get(reverse("admin:sicro_sourcefile_changelist"))
     assert url.encode() in changelist.content
 
 
@@ -247,7 +249,7 @@ def test_admin_upload_creates_files_and_enqueues_the_data_base(
 
     with django_capture_on_commit_callbacks(execute=True):
         response = admin_client.post(
-            reverse("admin:core_sourcefile_upload_data_base"),
+            reverse("admin:sicro_sourcefile_upload_data_base"),
             {"methodology": "SC", "uf": "DF", "data_base": "07/2023", "files": files},
             follow=True,
         )
@@ -259,7 +261,7 @@ def test_admin_upload_creates_files_and_enqueues_the_data_base(
         ("MO", "ON", "DF", DATA_BASE, False),
         ("SI", "ON", "DF", DATA_BASE, False),
     ]
-    assert all(f.source_file.name.endswith(".xlsx") for f in created)
+    assert all(f.upload.file.name.endswith(".xlsx") and f.upload.kind == "sicro" for f in created)
     # Dados do envio guardados no SourceFile.
     si = SourceFile.objects.get(type_file="SI")
     content = CASE.locate(next(f for f in CASE.files if f.file == "SI.xlsx")).read_bytes()
@@ -283,7 +285,7 @@ def test_admin_upload_with_problem_writes_nothing(admin_client, settings):
     files = real_files({"SI.xlsx"}) + [SimpleUploadedFile("quebrado.xlsx", b"nao e zip")]
 
     response = admin_client.post(
-        reverse("admin:core_sourcefile_upload_data_base"),
+        reverse("admin:sicro_sourcefile_upload_data_base"),
         {"methodology": "SC", "uf": "DF", "data_base": "07/2023", "files": files},
     )
 

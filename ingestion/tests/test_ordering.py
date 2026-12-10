@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date
 import pytest
 
-from core.models import SourceFile
+from sicro.models import SourceFile
 from ingestion import ordering
 
 DATA_BASE = date(2023, 7, 1)
@@ -23,7 +23,6 @@ def make(type_file, type_system="ON", status=False, data_base=DATA_BASE, methodo
         type_file=type_file,
         data_base=data_base,
         status=status,
-        source_file=f"teste/{methodology}-{data_base}-{type_file}-{type_system}.xlsx",
     )
 
 

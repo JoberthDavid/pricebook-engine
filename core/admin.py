@@ -1,104 +1,38 @@
 """
-Admin do catálogo do scraper. Outros apps acrescentam filtros, inlines e
-campos a estas telas por core.admin_extensions (o ingestion, os problemas
-de processamento; o validations, a validação das composições).
+Admin dos arquivos recebidos (todas as fontes) e o título do site. Os
+apps de fonte (sicro, indices, anp) têm as telas de envio e acrescentam
+filtros e ações às telas uns dos outros por core.admin_extensions.
 """
 
 from django.contrib import admin
+from django.utils.html import format_html
 
-from core.admin_extensions import ExtensibleAdmin
-from core.models import (
-    AuxiliaryActivityItem,
-    Composition,
-    EquipmentItem,
-    GenericDescription,
-    GenericItem,
-    MaterialItem,
-    MonetaryValue,
-    TransportItem,
-    Unit,
-    WorkmanItem,
-)
+from core.models import File
 
 admin.site.site_header = "CATÁLOGO DE PREÇOS"
 admin.site.index_title = "API custos"
 admin.site.site_title = "Administração"
 
 
-class UnitAdmin(ExtensibleAdmin):
+@admin.register(File)
+class FileAdmin(admin.ModelAdmin):
+    """Consulta: o envio é feito na tela de cada fonte (SICRO, índices, ANP)."""
 
-    order_by = ['unit',]
-    list_filter = ['dimensional',]
+    list_display = ['original_name', 'kind', 'file_format', 'tamanho', 'uploaded_at', 'baixar']
+    list_filter = ['kind', 'file_format']
+    search_fields = ['original_name', 'sha256']
+    date_hierarchy = 'uploaded_at'
 
+    def has_add_permission(self, request):
+        return False
 
-class CompositionAdmin(ExtensibleAdmin):
+    def has_change_permission(self, request, obj=None):
+        return False
 
-    order_by = ['composition_group','source_files',]
-    list_filter = ['composition_group']
-    search_fields = ['generic_item__code', 'generic_description__description']
+    @admin.display(description='Tamanho', ordering='size')
+    def tamanho(self, obj):
+        return f'{obj.size / 1024:,.0f} KB'.replace(',', '.')
 
-
-class EquipmentItemAdmin(ExtensibleAdmin):
-
-    search_fields = ['composition__generic_item__code', 'generic_description__description',]
-    list_filter = [ 'source_files', ]
-
-
-class WorkmanItemAdmin(ExtensibleAdmin):
-
-    search_fields = ['composition__generic_item__code', 'generic_description__description',]
-    list_filter = [ 'source_files', ]
-
-
-class MaterialItemAdmin(ExtensibleAdmin):
-
-    search_fields = ['composition__generic_item__code', 'generic_description__description',]
-    list_filter = [ 'source_files', ]
-
-
-class AuxiliaryActivitytemAdmin(ExtensibleAdmin):
-
-    search_fields = ['composition__generic_item__code', 'generic_description__description',]
-    list_filter = [ 'source_files', ]
-
-
-class TransportItemAdmin(ExtensibleAdmin):
-
-    search_fields = ['composition__generic_item__code', 'generic_description__description', 'input_group']
-    list_filter = [ 'source_files', 'input_group']
-
-
-class GenericItemAdmin(ExtensibleAdmin):
-
-    order_by = 'code'
-    list_display = [ 'code',]
-    search_fields = ['code',]
-    list_filter = [ 'source_files', ]
-
-
-class GenericDescriptionAdmin(ExtensibleAdmin):
-
-    order_by = 'generic_items'
-    list_display = [ 'description' ]
-    search_fields = [ 'generic_items__code', 'description',]
-    list_filter = [ 'source_files',]
-
-
-class MonetaryValueAdmin(ExtensibleAdmin):
-
-    order_by = 'generic_item'
-    list_display = [ 'generic_item', 'monetary_value', 'unit','type_system']
-    search_fields = [ 'generic_item__code',]
-    list_filter = [ 'type_system', 'classification', 'source_file', 'unit__dimensional']
-
-
-admin.site.register(MonetaryValue, MonetaryValueAdmin)
-admin.site.register(GenericDescription, GenericDescriptionAdmin)
-admin.site.register(GenericItem, GenericItemAdmin)
-admin.site.register(Unit, UnitAdmin)
-admin.site.register(Composition, CompositionAdmin)
-admin.site.register(EquipmentItem, EquipmentItemAdmin)
-admin.site.register(WorkmanItem, WorkmanItemAdmin)
-admin.site.register(MaterialItem, MaterialItemAdmin)
-admin.site.register(AuxiliaryActivityItem, AuxiliaryActivitytemAdmin)
-admin.site.register(TransportItem, TransportItemAdmin)
+    @admin.display(description='Arquivo')
+    def baixar(self, obj):
+        return format_html('<a href="{}">baixar</a>', obj.file.url) if obj.file else '-'

@@ -1,13 +1,28 @@
 from rest_framework import serializers
-from core.models import SourceFile, Composition, EquipmentItem, WorkmanItem, MaterialItem, AuxiliaryActivityItem, TransportItem, GenericItem, GenericDescription, Unit, MonetaryValue
+from sicro.models import SourceFile, Composition, EquipmentItem, WorkmanItem, MaterialItem, AuxiliaryActivityItem, TransportItem, GenericItem, GenericDescription, Unit, MonetaryValue
 
 
 class SourceFileFullyDetailedSerializer(serializers.ModelSerializer):
+
+    # O arquivo fica no core (core.File); os campos continuam os mesmos na API.
+    source_file = serializers.SerializerMethodField()
+    original_name = serializers.CharField(read_only=True)
+    sha256 = serializers.CharField(read_only=True)
+    file_format = serializers.CharField(read_only=True)
+    uploaded_at = serializers.DateTimeField(read_only=True, allow_null=True)
 
     class Meta:
         model = SourceFile
         fields = ['id', 'methodology',  'uf', 'data_base', 'source_file','type_system', 'type_file', 'status',
                   'original_name', 'sha256', 'file_format', 'uploaded_at']
+
+
+    def get_source_file(self, obj):
+        if not obj.upload_id:
+            return None
+        url = obj.upload.file.url
+        request = self.context.get("request")
+        return request.build_absolute_uri(url) if request else url
 
 
 class SourceFilePartiallyDetailedSerializer(serializers.ModelSerializer):

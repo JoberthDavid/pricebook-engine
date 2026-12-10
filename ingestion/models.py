@@ -7,13 +7,13 @@ para "em andamento" e depois para o resultado. O registro fica como
 histórico, inclusive quando o arquivo é recusado. Cada problema
 encontrado gera um IngestionIssue.
 
-O catálogo do scraper (SourceFile e o resto) continua em core.models.
+O catálogo do SICRO (SourceFile e o resto) fica em sicro.models.
 """
 
 from django.db import models
 from django.utils import timezone
 
-from core.models import SourceFile
+from sicro.models import SourceFile
 
 
 class IngestionRun(models.Model):

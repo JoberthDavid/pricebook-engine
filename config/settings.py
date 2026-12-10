@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     'parsers',
     'parsers_sicro',
     'core',
+    'sicro',
     'api',
     'workers',
     'ingestion',

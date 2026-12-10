@@ -24,7 +24,6 @@ Regras da gravação:
 
 from __future__ import annotations
 
-import hashlib
 import io
 import logging
 import zipfile
@@ -34,11 +33,12 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from django.core.files.base import ContentFile
 from django.db import transaction
 from django.utils import timezone
 
 import workers
+from core import files
+from core.models import INDICES_DNIT
 from indices.models import (
     AdjustmentIndex,
     AdjustmentIndexAlias,
@@ -67,10 +67,6 @@ class Upload:
     message: str = ""
 
 
-def sha256(content: bytes) -> str:
-    return hashlib.sha256(content).hexdigest()
-
-
 def expand(name: str, content: bytes) -> list[tuple[str, bytes]]:
     """Um PDF vira [(nome, conteúdo)]; um zip vira os PDFs que ele tem (em qualquer pasta)."""
     if not zipfile.is_zipfile(io.BytesIO(content)):
@@ -89,13 +85,10 @@ def store(name: str, content: bytes) -> Upload:
     """Grava um PDF como publicação e coloca na fila. Conteúdo repetido é recusado."""
     if not name.lower().endswith(".pdf") or not content.startswith(b"%PDF"):
         return Upload(name, None, "não é um PDF")
-    digest = sha256(content)
-    existing = IndexPublication.objects.filter(sha256=digest).first()
-    if existing is not None:
-        return Upload(name, None, f"conteúdo idêntico ao já enviado em {existing.original_name!r}")
-    publication = IndexPublication(original_name=name, sha256=digest)
-    publication.file.save(name, ContentFile(content), save=False)
-    publication.save()
+    stored = files.store(INDICES_DNIT, name, content)
+    if not stored.ok:
+        return Upload(name, None, stored.message)
+    publication = IndexPublication.objects.create(upload=stored.file)
     transaction.on_commit(workers.notify)
     return Upload(name, publication)
 
@@ -168,9 +161,7 @@ def series_by_label() -> dict[tuple[str, date], AdjustmentIndex]:
 
 def run_publication(publication: IndexPublication) -> IndexPublication:
     try:
-        with publication.file.open("rb") as handle:
-            content = handle.read()
-        result = reader.read(content)
+        result = reader.read(files.read(publication.upload))
     except Exception as exc:  # PDF corrompido, storage fora do ar
         logger.exception("falha ao ler %s", publication)
         return _finish(publication, IndexPublication.FALHA, f"falha ao ler o arquivo: {exc}", [])

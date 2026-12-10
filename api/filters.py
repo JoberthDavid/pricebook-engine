@@ -1,6 +1,6 @@
 import django_filters
 
-from core.models import (
+from sicro.models import (
 SourceFile,
 GenericItem,
 GenericDescription,

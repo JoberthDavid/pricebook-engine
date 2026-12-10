@@ -71,13 +71,16 @@ def _top(module: str) -> str:
     return module.split(".")[0]
 
 
+DJANGO_APPS = {"core", "sicro", "api", "ingestion", "workers", "validations", "indices", "anp"}
+
+
 def _violation(package: str, path: Path, module: str) -> str | None:
     top = _top(module)
     if top == "django":
         if path.name == "apps.py" and (module == "django.apps" or module.startswith("django.apps.")):
             return None
         return "Django só pode ser importado em apps.py (django.apps)"
-    if top in {"core", "api", "ingestion"}:
+    if top in DJANGO_APPS:
         return f"não pode depender de {top}"
     if top in {"pandas", "numpy"}:
         return f"não pode usar {top}"
@@ -141,12 +144,12 @@ def test_relative_imports_are_resolved(tmp_path, monkeypatch):
     (package / "__init__.py").write_text("from . import sub\n")
     (package / "sub" / "__init__.py").write_text("")
     module = package / "sub" / "rules.py"
-    module.write_text("from ..base import X\nfrom .helpers import y\nimport core.models\n")
+    module.write_text("from ..base import X\nfrom .helpers import y\nimport sicro.models\n")
     monkeypatch.setitem(globals(), "ROOT", tmp_path)
     assert _imports(module) == [
         (1, "parsers_demo.base"),
         (2, "parsers_demo.sub.helpers"),
-        (3, "core.models"),
+        (3, "sicro.models"),
     ]
     assert _imports(package / "__init__.py") == [(1, "parsers_demo")]
 
@@ -171,13 +174,16 @@ def test_relative_imports_are_resolved(tmp_path, monkeypatch):
 # mostra informação própria nas telas dele usa core.admin_extensions.
 
 DOMAIN_RULES: dict[str, set[str]] = {
-    "core": {"api", "ingestion", "parsers", "workers", "validations", "indices", "anp"},
+    # core: os arquivos recebidos, de todas as fontes. Não depende de ninguém.
+    "core": {"sicro", "api", "ingestion", "parsers", "workers", "validations", "indices", "anp"},
+    # Uma fonte não depende de outra (sicro, indices, anp; no futuro, sinapi).
+    "sicro": {"api", "ingestion", "parsers", "workers", "validations", "indices", "anp"},
+    "indices": {"sicro", "api", "ingestion", "parsers", "validations", "anp"},
+    "anp": {"sicro", "api", "ingestion", "parsers", "validations", "indices"},
     "api": {"ingestion", "parsers", "workers", "validations", "indices", "anp"},
     "ingestion": {"api", "validations", "indices", "anp"},
-    "workers": {"core", "api", "ingestion", "parsers", "structures", "validations", "indices", "anp"},
+    "workers": {"core", "sicro", "api", "ingestion", "parsers", "structures", "validations", "indices", "anp"},
     "validations": {"api", "ingestion", "parsers", "indices", "anp"},
-    "indices": {"core", "api", "ingestion", "parsers", "validations", "anp"},
-    "anp": {"core", "api", "ingestion", "parsers", "validations", "indices"},
 }
 
 # Os parsers_* que um app de domínio pode importar diretamente: índices
@@ -225,43 +231,55 @@ def test_domain_dependency_rule(package):
     "package, module, allowed",
     [
         ("core", "structures.choices", True),
+        ("core", "sicro.models", False),
         ("core", "api.viewsets", False),
         ("core", "ingestion.jobs", False),
         ("core", "parsers.registry", False),
         ("core", "parsers_sicro.analytic", False),
-        ("api", "core.models", True),
+        ("core", "workers", False),
+        ("core", "indices.models", False),
+        ("core", "anp.models", False),
+        ("core", "validations.models", False),
+        ("sicro", "core.models", True),
+        ("sicro", "structures.choices", True),
+        ("sicro", "ingestion.models", False),
+        ("sicro", "anp.models", False),
+        ("sicro", "parsers_sicro.rules", False),
+        ("api", "sicro.models", True),
         ("api", "ingestion.jobs", False),
         ("api", "parsers.readers", False),
-        ("ingestion", "core.models", True),
+        ("api", "indices.models", False),
+        ("api", "validations.api", False),
+        ("ingestion", "core.files", True),
+        ("ingestion", "sicro.models", True),
         ("ingestion", "parsers.registry", True),
         ("ingestion", "structures.records", True),
         ("ingestion", "parsers_sicro.rules", False),
+        ("ingestion", "parsers_indices", False),
         ("ingestion", "api.serializers", False),
+        ("ingestion", "validations.models", False),
         ("ingestion", "workers", True),
         ("ingestion", "workers.backends.polling", False),
         ("ingestion", "workers.registry", False),
         ("workers", "workers.backends.polling", True),
         ("workers", "ingestion.jobs", False),
         ("workers", "core.models", False),
-        ("core", "workers", False),
+        ("indices", "core.files", True),
         ("indices", "parsers_indices.reader", True),
         ("indices", "parsers_sicro.rules", False),
-        ("indices", "core.models", False),
+        ("indices", "parsers_anp", False),
+        ("indices", "sicro.models", False),
         ("indices", "workers", True),
-        ("ingestion", "parsers_indices", False),
-        ("api", "indices.models", False),
+        ("anp", "core.files", True),
         ("anp", "parsers_anp.reader", True),
         ("anp", "parsers_indices", False),
-        ("indices", "parsers_anp", False),
-        ("anp", "core.models", False),
-        ("core", "ingestion.models", False),
-        ("core", "validations.models", False),
+        ("anp", "sicro.models", False),
+        ("anp", "indices.models", False),
+        ("validations", "sicro.models", True),
         ("validations", "core.models", True),
         ("validations", "ingestion.models", False),
         ("validations", "workers", True),
         ("validations", "workers.backends.polling", False),
-        ("ingestion", "validations.models", False),
-        ("api", "validations.api", False),
     ],
 )
 def test_domain_rules(package, module, allowed):

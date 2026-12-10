@@ -832,3 +832,14 @@ Mesmo desenho dos índices (seção 19): `parsers_anp` (Python puro) lê as duas
 - Os nomes dos produtos são resolvidos por grafias normalizadas. Em set/2015 a ANP renomeou os CAP com polímero ("SBS 55-75" → "55-75-E"); as duas grafias apontam para o mesmo produto. Duas grafias com preço no mesmo mês e local recusam a planilha.
 - `SicroAsphaltMaterial` liga o código SICRO (que publica esses materiais sem preço) ao produto ANP. A API `/precos-asfalticos-sicro/` devolve uma linha por material SICRO, local e mês, com o preço convertido para a unidade do SICRO (R$/t = R$/kg × 1.000).
 - Só 16 UFs têm preço por UF em algum mês; para as outras, o preço disponível é o da região.
+
+## 21. Core de arquivos e um app por fonte
+
+O core guarda só o arquivo recebido, de qualquer fonte: `core.File` (arquivo no storage, nome original, SHA-256 único, formato, tamanho, fonte). `core.files.store` grava e recusa conteúdo repetido, entre todas as fontes. O significado do arquivo fica no app da fonte, que aponta para o `File` pelo campo `upload`:
+
+- `sicro.SourceFile` (metodologia, UF, data-base, sistema, tipo), com o catálogo do SICRO no mesmo app;
+- `indices.IndexPublication` (PDFs de índices do DNIT);
+- `anp.PricePublication` (planilhas de preços de asfaltos);
+- no futuro, `sinapi` e outras fontes, do mesmo jeito.
+
+Apagar o registro da fonte apaga o `File` (`core.files.delete_with`), para que o mesmo arquivo possa ser reenviado. O core não importa nenhum app de fonte, e uma fonte não importa outra (`tests/test_architecture.py`). A API continua com as mesmas URLs e campos: `source_file`, `original_name`, `sha256`, `file_format` e `uploaded_at` do arquivo de origem vêm do `File`.

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 
 from django.db import transaction
 
-from core.models import SourceFile
+from sicro.models import SourceFile
 from ingestion import history, writers
 from ingestion.models import IngestionRun
 from parsers import formats, registry

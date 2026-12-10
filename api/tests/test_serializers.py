@@ -1,10 +1,11 @@
 from decimal import Decimal
 from datetime import date
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.serializers import ModelSerializer
 
-from core.models import (
+from core import files
+from sicro.models import (
     SourceFile,
     Composition,
     EquipmentItem,
@@ -18,7 +19,7 @@ from core.models import (
     MonetaryValue,
 )
 
-from core.usefuls.choices import (
+from sicro.usefuls.choices import (
     SICRO,
     GOIAS,
     ONERADO,
@@ -49,6 +50,13 @@ from api.serializers import (
 )
 
 
+MEMORY_STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
+
+
+@override_settings(STORAGES=MEMORY_STORAGES)
 class SourceFileSerializerTests(TestCase):
 
     def setUp(self):
@@ -56,10 +64,10 @@ class SourceFileSerializerTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base=date(2023, 7, 1),
-            source_file="teste.xlsx",
             type_system=ONERADO,
             type_file=ANALITICO,
             status=True,
+            upload=files.store("sicro", "teste.xlsx", b"PK\x03\x04conteudo").file,
         )
 
     def test_fully_detailed_serializer_returns_expected_fields(self):
@@ -157,7 +165,6 @@ class GenericItemSerializerTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base=date(2023, 7, 1),
-            source_file="teste.xlsx",
             type_system=ONERADO,
             type_file=MATERIAL,
             status=True,
@@ -221,7 +228,6 @@ class GenericDescriptionSerializerTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base=date(2023, 7, 1),
-            source_file="teste.xlsx",
             type_system=ONERADO,
             type_file=MATERIAL,
             status=True,
@@ -277,7 +283,6 @@ class MonetaryValueSerializerTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base=date(2023, 7, 1),
-            source_file="teste.xlsx",
             type_system=ONERADO,
             type_file=MATERIAL,
             status=True,

@@ -1,6 +1,5 @@
 """Produtos, grafias, preços, revisões, publicações (a fila) e correspondência com o SICRO."""
 
-from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.utils import timezone
 
@@ -97,14 +96,13 @@ class PricePublication(models.Model):
     ]
     ACTIVE = (NA_FILA, EM_ANDAMENTO)
 
-    file = models.FileField(
+    upload = models.OneToOneField(
+        'core.File',
         verbose_name='Arquivo',
-        upload_to='anp/publicacoes/',
-        validators=[FileExtensionValidator(['xlsx', 'xls'])],
+        on_delete=models.CASCADE,
+        related_name='anp_publication',
+        help_text='O arquivo recebido (core). Apagar a publicação apaga também o arquivo.',
     )
-    original_name = models.CharField(verbose_name='Nome do arquivo enviado', max_length=255)
-    sha256 = models.CharField(verbose_name='SHA-256', max_length=64, unique=True)
-    uploaded_at = models.DateTimeField(verbose_name='Enviado em', default=timezone.now)
     scope = models.CharField(verbose_name='Abrangência', max_length=2, choices=SCOPES, blank=True, default='')
     status = models.CharField(verbose_name='Situação', max_length=2, choices=STATUSES, default=NA_FILA, db_index=True)
     queued_at = models.DateTimeField(verbose_name='Entrada na fila', default=timezone.now)
@@ -126,6 +124,14 @@ class PricePublication(models.Model):
 
     def __str__(self):
         return self.original_name
+
+    @property
+    def original_name(self):
+        return self.upload.original_name
+
+    @property
+    def uploaded_at(self):
+        return self.upload.uploaded_at
 
 
 class AsphaltPrice(models.Model):
