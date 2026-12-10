@@ -31,10 +31,11 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from django.db import transaction
+from django.urls import reverse
 from django.utils import timezone
 
 import workers
-from core import files
+from core import files, uploads
 from core.models import ANP
 from anp.models import (
     AsphaltPrice,
@@ -108,6 +109,53 @@ def enqueue(publication: PricePublication) -> bool:
     publication.save(update_fields=["status", "queued_at", "started_at", "finished_at"])
     transaction.on_commit(workers.notify)
     return True
+
+
+# ----------------------------------------------------------------------
+# Tela única de envio (core.uploads)
+# ----------------------------------------------------------------------
+
+
+def receive(received) -> "uploads.Outcome":
+    outcome = uploads.Outcome()
+    for item in received:
+        result = store(item.name, item.content)
+        if result.publication is None:
+            outcome.refused.append((item.name, result.message))
+        else:
+            outcome.queued.append(item.name)
+    return outcome
+
+
+def publication_of(record) -> PricePublication | None:
+    try:
+        return record.anp_publication
+    except PricePublication.DoesNotExist:
+        return None
+
+
+def status(record) -> "uploads.Status | None":
+    publication = publication_of(record)
+    if publication is None:
+        return None
+    url = reverse("admin:anp_pricepublication_change", args=[publication.pk])
+    return uploads.Status(publication.get_status_display(), publication.summary, url)
+
+
+def reprocess(record) -> bool:
+    publication = publication_of(record)
+    return publication is not None and enqueue(publication)
+
+
+def source() -> "uploads.Source":
+    return uploads.Source(
+        kind=ANP,
+        label="Preços ANP de asfaltos",
+        receive=receive,
+        status=status,
+        reprocess=reprocess,
+        help="Planilhas de preços de distribuição de produtos asfálticos da ANP, por UF e por região (.xlsx).",
+    )
 
 
 # ----------------------------------------------------------------------

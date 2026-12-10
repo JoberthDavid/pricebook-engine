@@ -13,11 +13,11 @@ Cada app cuida de um domínio:
 | `core` | Arquivos recebidos de todas as fontes (`core.File`: arquivo, nome original, SHA-256, formato, tamanho, fonte), a recusa de conteúdo repetido e as extensões de admin. Não depende de nenhum outro app |
 | `sicro` | Catálogo do SICRO: arquivos de origem (o que cada relatório é: metodologia, UF, data-base, sistema e tipo, apontando para o `core.File`), itens, descrições, valores, composições e insumos |
 | `api` | API REST de consulta: viewsets, serializers, filtros e rotas |
-| `ingestion` | Entrada das planilhas: fila e histórico de processamento (models próprios), gravação, telas de envio do SICRO e testes de referência |
+| `ingestion` | Entrada das planilhas: fila e histórico de processamento (models próprios), gravação, a recepção dos relatórios do SICRO na tela única de envio e testes de referência |
 | `workers` | Execução em segundo plano, independente do negócio: registro de filas, backend trocável (hoje polling) e o comando `run_worker` |
 | `validations` | Validação das composições: pedidos na fila (ação no admin, num SI), chamada ao composition-engine pelo manifold-api, comparação com o preço do SI e leitura em `/validacoes-composicoes/` |
-| `indices` | Índices de reajustamento do DNIT: séries, grafias, valores mensais e revisões; envio dos PDFs (ou zip) no admin, fila no worker e leitura em `/indices-reajustamento/` |
-| `anp` | Preços de distribuição de produtos asfálticos da ANP (R$/kg, por UF e por região): produtos, grafias, preços, revisões e a correspondência com os materiais asfálticos do SICRO; envio das planilhas no admin, fila no worker e leitura em `/precos-asfalticos/` e `/precos-asfalticos-sicro/` |
+| `indices` | Índices de reajustamento do DNIT: séries, grafias, valores mensais e revisões; fila no worker e leitura em `/indices-reajustamento/` |
+| `anp` | Preços de distribuição de produtos asfálticos da ANP (R$/kg, por UF e por região): produtos, grafias, preços, revisões e a correspondência com os materiais asfálticos do SICRO; fila no worker e leitura em `/precos-asfalticos/` e `/precos-asfalticos-sicro/` |
 | `structures` | Estruturas de dados do parser, em Python puro |
 | `parsers` | Núcleo dos parsers: contrato, registro e leitores de planilha |
 | `parsers_sicro` | Parsers e identificação das planilhas do SICRO: os quatro sintéticos e o analítico |
@@ -29,7 +29,9 @@ As dependências entre os apps são verificadas por `tests/test_architecture.py`
 
 ## Envio das planilhas
 
-No admin, a lista de arquivos de origem tem o botão **Enviar data-base**. Nele, informe metodologia, UF e mês e selecione todos os relatórios da data-base de uma vez. O tipo de cada arquivo e o sistema (com ou sem desoneração) são lidos do conteúdo; Encargos Sociais e Origem de Preços podem ir junto e são ignorados. O analítico é a estrutura das composições, igual em todas as UFs e nos dois sistemas: o banco guarda um por mês, e o analítico de uma segunda UF (ou do outro sistema) é ignorado com aviso. Os sintéticos são preços e entram por UF e sistema. Se algum arquivo tiver problema (UF ou mês diferentes, repetido, não reconhecido), nada é gravado. Depois do envio, os arquivos entram na fila de processamento, e o worker processa a data-base em ordem: sintéticos primeiro, analítico por último.
+Todo arquivo é enviado pela mesma tela: no admin, **Arquivos › Enviar arquivos**. Escolha a fonte (SICRO, índices DNIT ou preços ANP) e selecione os arquivos, soltos ou num zip. A lista de **Arquivos** mostra a situação do processamento de cada um (com link para o detalhe) e tem a ação **Reprocessar**.
+
+No SICRO, a UF, o mês, o tipo e o sistema (com ou sem desoneração) de cada relatório são lidos do conteúdo, e um mesmo envio pode ter mais de uma data-base. Encargos Sociais e Origem de Preços podem ir junto e são ignorados. O analítico é a estrutura das composições, igual em todas as UFs e nos dois sistemas: o banco guarda um por mês, e o analítico de uma segunda UF (ou do outro sistema) é ignorado com aviso. Os sintéticos são preços e entram por UF e sistema. Se algum arquivo tiver problema (não reconhecido, repetido, já enviado), nada é gravado. Depois do envio, os arquivos entram na fila de processamento, e o worker processa cada data-base em ordem: sintéticos primeiro, analítico por último.
 
 A ação **Processar data-base** coloca na fila os arquivos pendentes de uma data-base já enviada. A ação **Processar arquivo** coloca na fila só os arquivos selecionados; um analítico é recusado enquanto os quatro sintéticos da data-base não estiverem processados.
 
@@ -106,13 +108,13 @@ Para funcionar, no `.env`: `MANIFOLD_API_BASE_URL` e `MANIFOLD_SERVICE_TOKEN` (a
 
 ## Índices de reajustamento
 
-No admin, em **Índices de reajustamento › Publicações (PDFs)**, o botão **Enviar índices** aceita os PDFs do DNIT soltos ou num zip. Cada PDF entra na fila e o worker (`run_worker`) grava os valores mensais em cada série (33 séries cadastradas pela migration, de 1994 a 2026). Um mês já gravado com outro valor é atualizado e a mudança fica em **Revisões de valores**. Um PDF com nome de série desconhecido é recusado e a mensagem lista os nomes: cadastre a grafia na série e use a ação **Reprocessar**.
+Os PDFs do DNIT são enviados em **Arquivos › Enviar arquivos** (fonte: índices de reajustamento), soltos ou num zip. Cada PDF entra na fila e o worker (`run_worker`) grava os valores mensais em cada série (33 séries cadastradas pela migration, de 1994 a 2026). Um mês já gravado com outro valor é atualizado e a mudança fica em **Revisões de valores**. Um PDF com nome de série desconhecido é recusado e a mensagem lista os nomes: cadastre a grafia na série e use a ação **Reprocessar** em Arquivos.
 
 Leitura: `GET /indices-reajustamento/` (séries; filtros `name`, `base_date`, `active`) e `GET /indices-reajustamento-valores/` (filtros `index`, `name`, `base_date`, `month`, `month_after`, `month_before`; meses como `2025-03-01`).
 
 ## Preços ANP de produtos asfálticos
 
-No admin, em **Preços ANP de asfaltos › Publicações (planilhas)**, o botão **Enviar planilhas ANP** aceita as planilhas da ANP (por UF e por região), soltas ou num zip. O worker grava os preços em R$/kg (sem ICMS, PIS/Pasep e Cofins, à vista e sem frete). "-" e "***" são meses sem preço, não zero. Um preço que muda numa planilha posterior é atualizado e fica em **Revisões de preços**.
+As planilhas da ANP (por UF e por região) são enviadas em **Arquivos › Enviar arquivos** (fonte: preços ANP), soltas ou num zip. O worker grava os preços em R$/kg (sem ICMS, PIS/Pasep e Cofins, à vista e sem frete). "-" e "***" são meses sem preço, não zero. Um preço que muda numa planilha posterior é atualizado e fica em **Revisões de preços**.
 
 A correspondência com o SICRO fica em **Materiais SICRO ↔ produtos ANP** (editável; 14 materiais cadastrados pela migration).
 

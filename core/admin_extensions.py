@@ -98,3 +98,16 @@ class ExtensibleAdmin(admin.ModelAdmin):
 
     def get_readonly_fields(self, request, obj=None):
         return [*super().get_readonly_fields(request, obj), *_readonly_fields[self.model]]
+
+
+def hide_from_index(model_admin_class):
+    """
+    Tira a tela do índice do admin; ela continua acessível pelo endereço
+    e pelos links (de Arquivos, por exemplo). Uso: decorador da ModelAdmin.
+    """
+
+    def get_model_perms(self, request):
+        return {}
+
+    model_admin_class.get_model_perms = get_model_perms
+    return model_admin_class

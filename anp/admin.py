@@ -1,23 +1,21 @@
 """
 Admin dos preços ANP de asfaltos:
 
-- Publicações (planilhas): botão "Enviar planilhas ANP" (.xlsx ou zip),
-  a fila com a situação de cada planilha, os problemas e a ação
-  Reprocessar;
+- Publicações (planilhas): a situação de cada planilha e os problemas.
+  Fora do índice do admin: o envio e a lista dos arquivos ficam em
+  Arquivos (core), que leva a esta tela pela coluna Processamento;
 - Produtos: nome, último mês publicado, grafias e materiais SICRO
   (editáveis);
 - Materiais SICRO ↔ produtos ANP: a correspondência (editável);
 - Preços e Revisões: só consulta.
 """
 
-from django.contrib import admin, messages
-from django.shortcuts import redirect
-from django.template.response import TemplateResponse
-from django.urls import path, reverse
+from django.contrib import admin
+from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 
+from core import admin_extensions
 from anp import jobs
-from anp.forms import UploadPricesForm
 from anp.models import (
     AsphaltPrice,
     AsphaltPriceRevision,
@@ -68,6 +66,7 @@ class SicroAsphaltMaterialAdmin(admin.ModelAdmin):
     list_select_related = ['product']
 
 
+@admin_extensions.hide_from_index
 @admin.register(PricePublication)
 class PricePublicationAdmin(admin.ModelAdmin):
     list_display = ['original_name', 'status', 'scope', 'meses', 'values_count', 'missing_count', 'new_values', 'revised_values', 'uploaded_at', 'finished_at']
@@ -77,34 +76,6 @@ class PricePublicationAdmin(admin.ModelAdmin):
     readonly_fields = ['original_name', 'uploaded_at'] + [f.name for f in PricePublication._meta.fields if f.name != 'issues'] + ['problemas']
     exclude = ['issues']
     actions = ['reprocess']
-    change_list_template = "admin/anp/pricepublication/change_list.html"
-
-    def get_urls(self):
-        custom = [path("enviar/", self.admin_site.admin_view(self.upload_view), name="anp_pricepublication_upload")]
-        return custom + super().get_urls()
-
-    def upload_view(self, request):
-        form = UploadPricesForm(request.POST or None, request.FILES or None)
-        if request.method == "POST" and form.is_valid():
-            uploads = []
-            for uploaded in form.cleaned_data["files"]:
-                uploads += jobs.store_many(uploaded.name, uploaded.read())
-            queued = [u for u in uploads if u.publication]
-            if queued:
-                self.message_user(request, f"{len(queued)} planilha(s) na fila. {WORKER_HINT}", messages.SUCCESS)
-            for upload in uploads:
-                if not upload.publication:
-                    self.message_user(request, f"{upload.name}: {upload.message}", messages.WARNING)
-            if not uploads:
-                self.message_user(request, "Nenhuma planilha encontrada nos arquivos enviados.", messages.WARNING)
-            return redirect(reverse("admin:anp_pricepublication_changelist"))
-        context = {
-            **self.admin_site.each_context(request),
-            "title": "Enviar planilhas ANP",
-            "opts": self.model._meta,
-            "form": form,
-        }
-        return TemplateResponse(request, "admin/anp/upload.html", context)
 
     def has_add_permission(self, request):
         return False

@@ -1,21 +1,19 @@
 """
 Admin dos índices de reajustamento:
 
-- Publicações (PDFs): botão "Enviar índices" (PDFs ou um zip), a fila
-  com a situação de cada PDF, os problemas encontrados e a ação
-  Reprocessar (depois de cadastrar uma grafia nova, por exemplo);
+- Publicações (PDFs): a situação de cada PDF e os problemas encontrados.
+  Fora do índice do admin: o envio e a lista dos arquivos ficam em
+  Arquivos (core), que leva a esta tela pela coluna Processamento;
 - Séries: nome, base, último mês publicado, e as grafias (editáveis);
 - Valores e Revisões: só consulta.
 """
 
-from django.contrib import admin, messages
-from django.shortcuts import redirect
-from django.template.response import TemplateResponse
-from django.urls import path, reverse
+from django.contrib import admin
+from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 
+from core import admin_extensions
 from indices import jobs
-from indices.forms import UploadIndicesForm
 from indices.models import (
     AdjustmentIndex,
     AdjustmentIndexAlias,
@@ -64,6 +62,7 @@ class AdjustmentIndexAdmin(admin.ModelAdmin):
         return format_html('<a href="{}">{}</a>', url, obj.values.count())
 
 
+@admin_extensions.hide_from_index
 @admin.register(IndexPublication)
 class IndexPublicationAdmin(admin.ModelAdmin):
     list_display = ['original_name', 'status', 'meses', 'values_count', 'new_values', 'revised_values', 'avisos', 'uploaded_at', 'finished_at']
@@ -73,36 +72,6 @@ class IndexPublicationAdmin(admin.ModelAdmin):
     readonly_fields = ['original_name', 'uploaded_at'] + [f.name for f in IndexPublication._meta.fields if f.name != 'issues'] + ['problemas']
     exclude = ['issues']
     actions = ['reprocess']
-    change_list_template = "admin/indices/indexpublication/change_list.html"
-
-    def get_urls(self):
-        custom = [
-            path("enviar/", self.admin_site.admin_view(self.upload_view), name="indices_indexpublication_upload"),
-        ]
-        return custom + super().get_urls()
-
-    def upload_view(self, request):
-        form = UploadIndicesForm(request.POST or None, request.FILES or None)
-        if request.method == "POST" and form.is_valid():
-            uploads = []
-            for uploaded in form.cleaned_data["files"]:
-                uploads += jobs.store_many(uploaded.name, uploaded.read())
-            queued = [u for u in uploads if u.publication]
-            refused = [u for u in uploads if not u.publication]
-            if queued:
-                self.message_user(request, f"{len(queued)} PDF(s) na fila. {WORKER_HINT}", messages.SUCCESS)
-            for upload in refused:
-                self.message_user(request, f"{upload.name}: {upload.message}", messages.WARNING)
-            if not uploads:
-                self.message_user(request, "Nenhum PDF encontrado nos arquivos enviados.", messages.WARNING)
-            return redirect(reverse("admin:indices_indexpublication_changelist"))
-        context = {
-            **self.admin_site.each_context(request),
-            "title": "Enviar índices",
-            "opts": self.model._meta,
-            "form": form,
-        }
-        return TemplateResponse(request, "admin/indices/upload.html", context)
 
     def has_add_permission(self, request):
         return False

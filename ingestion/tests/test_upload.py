@@ -12,13 +12,11 @@ from unittest import mock
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
-from django.utils.datastructures import MultiValueDict
 
 from core import files as core_files
 from sicro.models import SourceFile
 from ingestion.models import IngestionRun
 from ingestion import upload
-from ingestion.forms import UF_CHOICES, DataBaseUploadForm
 from ingestion.reference.cases import discover_cases
 from parsers.testing import xlsx as make_xlsx
 
@@ -150,30 +148,6 @@ def test_describe():
 
 
 @pytest.mark.django_db
-def test_admin_single_file_form_fills_details_and_refuses_identical(admin_client, settings):
-    settings.STORAGES = TEST_STORAGES
-    content = CASE.locate(next(f for f in CASE.files if f.file == "SI.xlsx")).read_bytes()
-    data = {
-        "methodology": "SC", "uf": "DF", "type_system": "ON", "type_file": "SI", "data_base": "2023-07-01",
-        # Formulário do inline do histórico (vazio).
-        "ingestion_runs-TOTAL_FORMS": "0", "ingestion_runs-INITIAL_FORMS": "0",
-        "ingestion_runs-MIN_NUM_FORMS": "0", "ingestion_runs-MAX_NUM_FORMS": "1000",
-    }  # fmt: skip
-    url = reverse("admin:sicro_sourcefile_add")
-
-    response = admin_client.post(url, {**data, "arquivo": SimpleUploadedFile("SI.xlsx", content)})
-    assert response.status_code == 302, response.content.decode()[:2000]
-    created = SourceFile.objects.get()
-    assert (created.original_name, created.file_format) == ("SI.xlsx", "xlsx") and len(created.sha256) == 64
-
-    again = admin_client.post(
-        url, {**data, "data_base": "2023-08-01", "arquivo": SimpleUploadedFile("SI.xlsx", content)}
-    )
-    assert again.status_code == 200 and "Conteúdo idêntico" in again.content.decode()
-    assert SourceFile.objects.count() == 1
-
-
-@pytest.mark.django_db
 def test_unrecognized_and_non_xlsx_files():
     result = plan(
         [
@@ -195,64 +169,30 @@ def test_only_ignored_files_is_an_error():
 
 
 # ----------------------------------------------------------------------
-# Formulário
+# Tela única de envio (admin › Arquivos › "Enviar arquivos")
 # ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "text, expected",
-    [("07/2023", date(2023, 7, 1)), ("2023-07", date(2023, 7, 1)), (" 1/2024 ", date(2024, 1, 1))],
-)
-def test_month_field(text, expected):
-    form = DataBaseUploadForm(
-        {"methodology": "SC", "uf": "DF", "data_base": text}, MultiValueDict({"files": real_files({"MA.xlsx"})})
-    )
-    assert form.is_valid(), form.errors
-    assert form.cleaned_data["data_base"] == expected
-
-
-@pytest.mark.parametrize("text", ["2023", "13/2023", "julho"])
-def test_month_field_errors(text):
-    form = DataBaseUploadForm(
-        {"methodology": "SC", "uf": "DF", "data_base": text}, MultiValueDict({"files": real_files({"MA.xlsx"})})
-    )
-    assert not form.is_valid() and "data_base" in form.errors
-
-
-def test_acre_label_is_fixed_in_the_form():
-    assert UF_CHOICES[0] == ("AC", "ACRE")
-
-
-# ----------------------------------------------------------------------
-# Página do admin
-# ----------------------------------------------------------------------
+def send(admin_client, files, **extra):
+    return admin_client.post(reverse("admin:core_file_upload"), {"kind": "sicro", "files": files}, **extra)
 
 
 @pytest.mark.django_db
-def test_admin_page_and_link(admin_client, settings):
-    settings.STORAGES = TEST_STORAGES
-    url = reverse("admin:sicro_sourcefile_upload_data_base")
-
-    page = admin_client.get(url)
-    assert page.status_code == 200 and b"Enviar e processar" in page.content
-
+def test_sicro_is_offered_and_old_screens_are_gone(admin_client):
+    page = admin_client.get(reverse("admin:core_file_upload"))
+    assert page.status_code == 200 and b'value="sicro"' in page.content
     changelist = admin_client.get(reverse("admin:sicro_sourcefile_changelist"))
-    assert url.encode() in changelist.content
+    assert reverse("admin:core_file_upload").encode() in changelist.content
+    assert admin_client.get("/admin/sicro/sourcefile/add/").status_code == 403
 
 
 @pytest.mark.django_db
-def test_admin_upload_creates_files_and_enqueues_the_data_base(
-    admin_client, settings, django_capture_on_commit_callbacks
-):
+def test_upload_creates_files_and_enqueues_the_data_base(admin_client, settings, django_capture_on_commit_callbacks):
     settings.STORAGES = TEST_STORAGES
     files = real_files({"SI.xlsx", "MA.xlsx", "MO-ON.xlsx"}) + [social_charges()]
 
     with django_capture_on_commit_callbacks(execute=True):
-        response = admin_client.post(
-            reverse("admin:sicro_sourcefile_upload_data_base"),
-            {"methodology": "SC", "uf": "DF", "data_base": "07/2023", "files": files},
-            follow=True,
-        )
+        response = send(admin_client, files, follow=True)
 
     assert response.status_code == 200
     created = SourceFile.objects.order_by("type_file")
@@ -262,7 +202,6 @@ def test_admin_upload_creates_files_and_enqueues_the_data_base(
         ("SI", "ON", "DF", DATA_BASE, False),
     ]
     assert all(f.upload.file.name.endswith(".xlsx") and f.upload.kind == "sicro" for f in created)
-    # Dados do envio guardados no SourceFile.
     si = SourceFile.objects.get(type_file="SI")
     content = CASE.locate(next(f for f in CASE.files if f.file == "SI.xlsx")).read_bytes()
     assert (si.original_name, si.file_format, si.sha256) == (
@@ -270,25 +209,47 @@ def test_admin_upload_creates_files_and_enqueues_the_data_base(
         "xlsx",
         hashlib.sha256(content).hexdigest(),
     )
-    assert si.uploaded_at is not None
     # Os três arquivos entram na fila, na ordem de processamento.
     queue = IngestionRun.objects.order_by("pk")
     assert [(run.source_file.type_file, run.outcome) for run in queue] == [("SI", "NF"), ("MA", "NF"), ("MO", "NF")]
     text = response.content.decode()
-    assert "3 arquivos enviados para SC DF 07/2023 e colocados na fila de processamento" in text
-    assert "Ignorados: DF_07-2023_Encargos_Sociais.xlsx" in text
+    assert "3 arquivo(s) gravado(s) e na fila" in text
+    assert "Ignorado: DF_07-2023_Encargos_Sociais.xlsx" in text
+    # A lista de arquivos mostra a situação do processamento.
+    assert "Na fila" in admin_client.get(reverse("admin:core_file_changelist")).content.decode()
 
 
 @pytest.mark.django_db
-def test_admin_upload_with_problem_writes_nothing(admin_client, settings):
+def test_upload_with_problem_writes_nothing(admin_client, settings):
     settings.STORAGES = TEST_STORAGES
     files = real_files({"SI.xlsx"}) + [SimpleUploadedFile("quebrado.xlsx", b"nao e zip")]
 
-    response = admin_client.post(
-        reverse("admin:sicro_sourcefile_upload_data_base"),
-        {"methodology": "SC", "uf": "DF", "data_base": "07/2023", "files": files},
-    )
+    response = send(admin_client, files)
 
     assert response.status_code == 200
     assert "Nenhum arquivo foi gravado" in response.content.decode()
     assert SourceFile.objects.count() == IngestionRun.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_upload_of_a_zip_and_reprocess(admin_client, settings):
+    import io
+    import zipfile
+
+    from core.models import File
+
+    settings.STORAGES = TEST_STORAGES
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for uploaded in real_files({"SI.xlsx", "MA.xlsx"}):
+            archive.writestr(f"julho/{uploaded.name}", uploaded.read())
+    response = send(admin_client, [SimpleUploadedFile("sicro.zip", buffer.getvalue())])
+    assert response.status_code == 302
+    assert SourceFile.objects.count() == 2
+
+    IngestionRun.objects.update(outcome=IngestionRun.FALHA)
+    admin_client.post(
+        reverse("admin:core_file_changelist"),
+        {"action": "reprocess", "_selected_action": list(File.objects.values_list("pk", flat=True))},
+    )
+    assert IngestionRun.objects.filter(outcome=IngestionRun.NA_FILA).count() == 2

@@ -843,3 +843,9 @@ O core guarda só o arquivo recebido, de qualquer fonte: `core.File` (arquivo no
 - no futuro, `sinapi` e outras fontes, do mesmo jeito.
 
 Apagar o registro da fonte apaga o `File` (`core.files.delete_with`), para que o mesmo arquivo possa ser reenviado. O core não importa nenhum app de fonte, e uma fonte não importa outra (`tests/test_architecture.py`). A API continua com as mesmas URLs e campos: `source_file`, `original_name`, `sha256`, `file_format` e `uploaded_at` do arquivo de origem vêm do `File`.
+
+## 22. Tela única de envio
+
+Todo arquivo entra por **Arquivos › Enviar arquivos** (core). O core não conhece as fontes: cada app registra uma `core.uploads.Source` no `ready()` (o SICRO em `ingestion.sources`, os índices e a ANP nos seus `jobs`), com `receive` (grava no core, confere e põe na fila), `status` (situação do processamento de um `File`, mostrada na lista de Arquivos) e `reprocess`. O core abre os zips antes de entregar à fonte.
+
+No SICRO, a UF e o mês vêm do conteúdo, e o envio é tudo ou nada: com qualquer problema, nenhum arquivo é gravado. As telas antigas (Enviar data-base, cadastro de um arquivo de origem, Enviar índices, Enviar planilhas ANP) saíram; as listas de publicações dos índices e da ANP saíram do índice do admin e continuam acessíveis pelos links da lista de Arquivos.

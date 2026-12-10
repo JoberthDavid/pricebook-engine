@@ -44,3 +44,14 @@ def test_admin(admin_client):
     files.store("anp", "uf.xlsx", b"PK\x03\x04abc")
     assert admin_client.get(reverse("admin:core_file_changelist")).status_code == 200
     assert admin_client.get(reverse("admin:core_file_change", args=[File.objects.get().pk])).status_code == 200
+
+
+@pytest.mark.django_db
+def test_uploads_registry_and_zip():
+    from core import uploads
+
+    assert {"sicro", "indices", "anp"} <= set(uploads.sources())
+    outcome = uploads.receive("anp", [("ruim.zip", b"nada")])
+    assert outcome.refused == [("ruim.zip", "zip corrompido")] and not outcome.queued
+    outcome = uploads.receive("indices", [("notas.txt", b"x")])
+    assert outcome.refused == [("notas.txt", "não é um PDF")]

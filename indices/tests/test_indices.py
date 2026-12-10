@@ -200,10 +200,10 @@ def test_stale_publication_is_released():
 
 @pytest.mark.django_db
 def test_admin_upload_and_pages(admin_client):
-    url = reverse("admin:indices_indexpublication_upload")
-    assert admin_client.get(url).status_code == 200
+    url = reverse("admin:core_file_upload")
+    assert f'value="indices"' in admin_client.get(url).content.decode()
 
-    response = admin_client.post(url, {"files": [SimpleUploadedFile("2024.pdf", content("2024"))]})
+    response = admin_client.post(url, {"kind": "indices", "files": [SimpleUploadedFile("2024.pdf", content("2024"))]})
     assert response.status_code == 302
     jobs.drain()
     publication = IndexPublication.objects.get()
@@ -216,6 +216,7 @@ def test_admin_upload_and_pages(admin_client):
         reverse("admin:indices_adjustmentindexvalue_changelist"),
         reverse("admin:indices_adjustmentindexrevision_changelist"),
         reverse("admin:workers_workerheartbeat_changelist"),
+        reverse("admin:core_file_changelist"),
     ]
     for page in pages:
         assert admin_client.get(page).status_code == 200, page
@@ -243,3 +244,18 @@ def test_api(client):
     ).json()
     values = values["results"] if isinstance(values, dict) else values
     assert [v["month"] for v in values] == ["2025-03-01", "2025-04-01", "2025-05-01"]
+
+
+@pytest.mark.django_db
+def test_publications_leave_the_admin_index_and_files_show_the_status(admin_client):
+    from core import uploads
+    from core.models import File
+
+    index = admin_client.get("/admin/indices/").content.decode()
+    assert "Publicaç" not in index  # a lista de publicações saiu do índice do app
+    admin_client.post(reverse("admin:core_file_upload"), {"kind": "indices", "files": [SimpleUploadedFile("2024.pdf", content("2024"))]})
+    jobs.drain()
+    record = File.objects.get()
+    assert uploads.status(record).state == "Gravado"
+    assert "Gravado" in admin_client.get(reverse("admin:core_file_changelist")).content.decode()
+    assert uploads.reprocess(record) is True

@@ -1,6 +1,7 @@
 """
-Admin do SourceFile: upload das planilhas, envio de uma data-base inteira
-("Enviar data-base") e as ações "Processar data-base" e "Processar arquivo".
+Admin do SourceFile: as ações "Processar data-base" e "Processar arquivo".
+O envio dos relatórios é feito em Arquivos › "Enviar arquivos" (core.uploads;
+o SICRO se registra em ingestion.sources).
 
 Nenhuma delas processa na hora: elas colocam os arquivos na fila do banco
 (ingestion.jobs), e o worker (`python manage.py run_worker`) faz o
@@ -17,21 +18,16 @@ core/admin.py.
 """
 
 from django.contrib import admin, messages
-from django.db import transaction
 from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.http import HttpRequest
-from django.shortcuts import redirect
-from django.template.response import TemplateResponse
-from django.urls import path, reverse
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.utils.translation import ngettext
 
-from core import admin_extensions, files
-from core.models import SICRO as SICRO_FILES
+from core import admin_extensions
 from sicro.models import Composition, GenericItem, MonetaryValue, SourceFile
-from ingestion import jobs, upload
-from ingestion.forms import DataBaseUploadForm, SourceFileAdminForm
+from ingestion import jobs
 from ingestion.models import IngestionIssue, IngestionRun
 
 WORKER_HINT = "O processamento é feito pelo worker (python manage.py run_worker); acompanhe em Processamentos."
@@ -62,7 +58,6 @@ class IngestionRunInline(admin.TabularInline):
 
 class SourceFileAdmin(admin_extensions.ExtensibleAdmin):
 
-    form = SourceFileAdminForm
     list_display = [ str, 'original_name', 'file_format', 'uploaded_at', 'status', 'last_ingestion']
     list_filter = ['status', 'upload__file_format', 'type_file', 'uf']
     search_fields = ['upload__original_name', 'upload__sha256']
@@ -74,71 +69,9 @@ class SourceFileAdmin(admin_extensions.ExtensibleAdmin):
     actions = ['process_data_bases', 'process_file',]
     change_list_template = "admin/sicro/sourcefile/change_list.html"
 
-    # ------------------------------------------------------------------
-    # Enviar data-base: vários arquivos num só request (fase 9b)
-    # ------------------------------------------------------------------
-
-    def get_urls(self):
-        custom = [
-            path(
-                "enviar-data-base/",
-                self.admin_site.admin_view(self.upload_data_base_view),
-                name="sicro_sourcefile_upload_data_base",
-            ),
-        ]
-        return custom + super().get_urls()
-
-    def upload_data_base_view(self, request: HttpRequest):
-        if not self.has_add_permission(request):
-            return redirect(reverse("admin:sicro_sourcefile_changelist"))
-
-        plan = None
-        form = DataBaseUploadForm(request.POST or None, request.FILES or None)
-        if request.method == "POST" and form.is_valid():
-            data = form.cleaned_data
-            plan = upload.plan_upload(
-                data["files"],
-                methodology=data["methodology"],
-                uf=data["uf"],
-                data_base=data["data_base"],
-            )
-            if plan.ok:
-                # Arquivos e pedidos de processamento na mesma transação:
-                # ou tudo é gravado, ou nada.
-                with transaction.atomic():
-                    created = upload.create_source_files(plan, uf=data["uf"])
-                    jobs.enqueue_data_base(data["methodology"], data["data_base"])
-                text = ngettext(
-                    "%(count)d arquivo enviado para %(base)s e colocado na fila de processamento.",
-                    "%(count)d arquivos enviados para %(base)s e colocados na fila de processamento.",
-                    len(created),
-                ) % {"count": len(created), "base": f"{data['methodology']} {data['uf']} {data['data_base']:%m/%Y}"}
-                if plan.ignored:
-                    text += " Ignorados: " + "; ".join(f"{name} ({reason})" for name, reason in plan.ignored) + "."
-                self.message_user(request, f"{text} {WORKER_HINT}", messages.SUCCESS)
-                return redirect(reverse("admin:sicro_sourcefile_changelist"))
-
-        context = {
-            **self.admin_site.each_context(request),
-            "opts": self.model._meta,
-            "title": "Enviar data-base",
-            "form": form,
-            "plan": plan,
-        }
-        return TemplateResponse(request, "admin/sicro/sourcefile/upload_data_base.html", context)
-
-    def save_model(self, request, obj, form, change):
-        """O arquivo novo vai para o core; o anterior, se havia, é apagado."""
-        content = getattr(form, "content", None)
-        previous = obj.upload if change else None
-        if content is not None:
-            stored = files.store(SICRO_FILES, form.cleaned_data["arquivo"].name, content)
-            if not stored.ok:
-                raise ValueError(stored.message)
-            obj.upload = stored.file
-        super().save_model(request, obj, form, change)
-        if previous is not None and previous.pk != obj.upload_id:
-            previous.delete()
+    def has_add_permission(self, request):
+        """O envio é feito em Arquivos › "Enviar arquivos" (core)."""
+        return False
 
     @admin.display(description='Último processamento')
     def last_ingestion(self, obj: SourceFile):

@@ -1,5 +1,7 @@
 from django import forms
 
+from core import uploads
+
 
 class MultipleFileInput(forms.ClearableFileInput):
     allow_multiple_selected = True
@@ -7,7 +9,7 @@ class MultipleFileInput(forms.ClearableFileInput):
 
 class MultipleFileField(forms.FileField):
     def __init__(self, *args, **kwargs):
-        kwargs.setdefault("widget", MultipleFileInput(attrs={"accept": ".pdf,.zip"}))
+        kwargs.setdefault("widget", MultipleFileInput())
         super().__init__(*args, **kwargs)
 
     def clean(self, data, initial=None):
@@ -17,8 +19,15 @@ class MultipleFileField(forms.FileField):
         return [single(data, initial)]
 
 
-class UploadIndicesForm(forms.Form):
+class UploadForm(forms.Form):
+    kind = forms.ChoiceField(label="Fonte")
     files = MultipleFileField(
         label="Arquivos",
-        help_text="Um ou mais PDFs de índices do DNIT, ou um zip com os PDFs (de qualquer ano, em qualquer ordem).",
+        help_text="Um ou mais arquivos, ou um zip com eles (em qualquer pasta).",
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["kind"].choices = [("", "---------")] + [
+            (kind, source.label) for kind, source in uploads.sources().items()
+        ]

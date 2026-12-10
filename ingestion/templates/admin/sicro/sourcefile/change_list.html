@@ -1,9 +1,7 @@
 {% extends "admin/change_list.html" %}
 
 {% block object-tools-items %}
-  {% if has_add_permission %}
-    <li><a href="{% url 'admin:sicro_sourcefile_upload_data_base' %}" class="addlink">Enviar data-base</a></li>
-  {% endif %}
+  <li><a href="{% url 'admin:core_file_upload' %}" class="addlink">Enviar arquivos</a></li>
   {% for label, url in extension_tools %}
     <li><a href="{{ url }}">{{ label }}</a></li>
   {% endfor %}

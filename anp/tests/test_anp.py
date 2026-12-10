@@ -173,9 +173,9 @@ def test_reader_error_refuses_the_file():
 
 @pytest.mark.django_db
 def test_admin_upload_and_pages(admin_client):
-    url = reverse("admin:anp_pricepublication_upload")
-    assert admin_client.get(url).status_code == 200
-    response = admin_client.post(url, {"files": [SimpleUploadedFile("a.xlsx", small_file())]})
+    url = reverse("admin:core_file_upload")
+    assert f'value="anp"' in admin_client.get(url).content.decode()
+    response = admin_client.post(url, {"kind": "anp", "files": [SimpleUploadedFile("a.xlsx", small_file())]})
     assert response.status_code == 302
     jobs.drain()
     publication = PricePublication.objects.get()
@@ -190,6 +190,7 @@ def test_admin_upload_and_pages(admin_client):
         reverse("admin:anp_asphaltprice_changelist"),
         reverse("admin:anp_asphaltpricerevision_changelist"),
         reverse("admin:workers_workerheartbeat_changelist"),
+        reverse("admin:core_file_changelist"),
     ]
     for page in pages:
         assert admin_client.get(page).status_code == 200, page
@@ -226,3 +227,18 @@ def test_api(client):
     )  # fmt: skip
     assert (row["anp_product"], row["month"], row["scope"]) == (CAP_50_70, "2024-01-01", "UF")
     assert results(client.get("/precos-asfalticos-sicro/", {"sicro_code": "M1944"})) == []
+
+
+@pytest.mark.django_db
+def test_publications_leave_the_admin_index_and_files_show_the_status(admin_client):
+    from core import uploads
+    from core.models import File
+
+    index = admin_client.get("/admin/anp/").content.decode()
+    assert "Publicaç" not in index  # a lista de publicações saiu do índice do app
+    admin_client.post(reverse("admin:core_file_upload"), {"kind": "anp", "files": [SimpleUploadedFile("a.xlsx", small_file())]})
+    jobs.drain()
+    record = File.objects.get()
+    assert uploads.status(record).state == "Gravado"
+    assert "Gravado" in admin_client.get(reverse("admin:core_file_changelist")).content.decode()
+    assert uploads.reprocess(record) is True

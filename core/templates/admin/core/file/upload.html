@@ -1,0 +1,51 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Início</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url 'admin:core_file_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; {{ title }}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>Escolha a fonte e envie os arquivos, soltos ou num zip. Cada arquivo é gravado, conferido pela fonte e colocado
+    na fila; o worker faz o processamento. Um arquivo com o mesmo conteúdo de outro já enviado é recusado.</p>
+  <ul>
+    {% for source in sources %}<li><strong>{{ source.label }}</strong>{% if source.help %}: {{ source.help }}{% endif %}</li>{% endfor %}
+  </ul>
+
+  {% if outcome and outcome.refused %}
+    <p class="errornote">{% if outcome.queued %}Alguns arquivos foram recusados.{% else %}Nenhum arquivo foi gravado.{% endif %} Corrija os problemas abaixo e envie de novo.</p>
+    <ul class="errorlist">
+      {% for name, problem in outcome.refused %}
+        <li>{% if name %}<strong>{{ name }}</strong>: {% endif %}{{ problem }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if outcome and outcome.queued %}
+    <p>Gravados e na fila:</p>
+    <ul>{% for name in outcome.queued %}<li>{{ name }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if outcome and outcome.ignored %}
+    <p>Ignorados:</p>
+    <ul>{% for name, reason in outcome.ignored %}<li><strong>{{ name }}</strong>: {{ reason }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  <form method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}
+    <fieldset class="module aligned">
+      {% for field in form %}
+        <div class="form-row">
+          {{ field.errors }}
+          {{ field.label_tag }} {{ field }}
+          {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </fieldset>
+    <div class="submit-row"><input type="submit" value="Enviar" class="default"></div>
+  </form>
+</div>
+{% endblock %}
