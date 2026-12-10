@@ -812,3 +812,14 @@ admin (SI) → ValidationRequest "na fila" → worker (app workers)
 - `valores-monetarios` ganhou o filtro `source_file_uf`. O
   composition-engine ainda não o envia: com preços de mais de uma UF no
   mesmo mês, ele precisa passar a enviar a UF do cálculo.
+
+## 19. Índices de reajustamento do DNIT
+
+Os PDFs de índices de reajustamento de obras rodoviárias não são arquivos de uma metodologia (não têm UF, sistema nem data-base), então não passam pelo `ingestion`. São dois apps:
+
+- `parsers_indices` (Python puro): `reader.read(bytes)` devolve os valores (`IndexValue`: rótulo, rótulo normalizado, base, mês, valor) e os problemas. Ele acha as colunas de mês pelo título ("jan/05" ou "01/24"), põe cada número na coluna de título mais próxima (meses faltando ficam vazios) e confere a coluna "Variação no mês" com a variação calculada.
+- `indices` (Django): séries (nome + base), grafias normalizadas de cada série, valores mensais, revisões e publicações. A publicação é o PDF enviado e também o item da fila (registrada no `workers`).
+
+Uma série é identificada por nome e base: quando o DNIT rebaseia (ago/1994 → dez/2000), é outra série. As grafias resolvem as variações de nome entre os anos ("Terraplanagem"/"Terraplenagem", "Emulsões (RR1C e RR2C)"/"Emulsão Asfáltica"). O cadastro inicial (`indices/seed.py`) tem as 33 séries e as 50 grafias dos PDFs de 1994 a out/2026.
+
+O PDF é gravado inteiro ou recusado: erro de leitura ou rótulo sem grafia cadastrada recusa o PDF todo. Variação acima de 15% de um mês para o seguinte gera aviso. O `tests/test_architecture.py` permite que `indices` importe `parsers_indices`, e só ele.

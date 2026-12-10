@@ -15,9 +15,11 @@ Cada app cuida de um domínio:
 | `ingestion` | Entrada das planilhas: fila e histórico de processamento (models próprios), gravação, admin do `SourceFile` e testes de referência |
 | `workers` | Execução em segundo plano, independente do negócio: registro de filas, backend trocável (hoje polling) e o comando `run_worker` |
 | `validations` | Validação das composições: pedidos na fila (ação no admin, num SI), chamada ao composition-engine pelo manifold-api, comparação com o preço do SI e leitura em `/validacoes-composicoes/` |
+| `indices` | Índices de reajustamento do DNIT: séries, grafias, valores mensais e revisões; envio dos PDFs (ou zip) no admin, fila no worker e leitura em `/indices-reajustamento/` |
 | `structures` | Estruturas de dados do parser, em Python puro |
 | `parsers` | Núcleo dos parsers: contrato, registro e leitores de planilha |
 | `parsers_sicro` | Parsers e identificação das planilhas do SICRO: os quatro sintéticos e o analítico |
+| `parsers_indices` | Leitor dos PDFs de índices de reajustamento do DNIT (1994 em diante) |
 | `config` | Projeto Django: settings, URLs raiz, WSGI/ASGI e middleware |
 
 As dependências entre os apps são verificadas por `tests/test_architecture.py`.
@@ -68,7 +70,7 @@ Em produção (Railway), os processos estão no `Procfile`. O processo `web` apl
 
 ## Migrations
 
-Cada app com models tem as suas migrations versionadas (`core/migrations`, `ingestion/migrations`, `validations/migrations`). Ao alterar um `models.py`, gere a migration e faça commit dela junto com a mudança:
+Cada app com models tem as suas migrations versionadas (`core/migrations`, `ingestion/migrations`, `validations/migrations`, `workers/migrations`, `indices/migrations`). Ao alterar um `models.py`, gere a migration e faça commit dela junto com a mudança:
 
 ```bash
 python manage.py makemigrations
@@ -98,3 +100,9 @@ O CI (`.github/workflows/ci.yml`) roda lint e testes unitários em Python 3.10 a
 A validação é pedida no admin, de três jeitos: o botão **Validar data-base** (no topo das listas de arquivos de origem, de composições e de pedidos de validação), para todas as composições do mês em todas as UFs e sistemas ou nos escolhidos; a ação **Validar estas composições**, na lista de composições, só para as selecionadas; ou a ação **Validar composições (composition-engine)** em SIs selecionados. O pedido entra na fila (**Pedidos de validação**) e o worker (`run_worker`) calcula cada composição do analítico do mês no composition-engine, pelo manifold-api, e compara com o preço do SI. Diferença de até `VALIDATION_TOLERANCE` (padrão R$ 0,02) conta como validada.
 
 Para funcionar, no `.env`: `MANIFOLD_API_BASE_URL` e `MANIFOLD_SERVICE_TOKEN` (a credencial do Service `pricebook-engine` no manifold-api). O cadastro no manifold-api está em `docs/manifold/configurar_pricebook_validacao.py`. Em desenvolvimento, o pricebook-engine roda na porta 8003 (`./scripts/dev.sh`), a que o manifold-api usa para os dados do composition-engine.
+
+## Índices de reajustamento
+
+No admin, em **Índices de reajustamento › Publicações (PDFs)**, o botão **Enviar índices** aceita os PDFs do DNIT soltos ou num zip. Cada PDF entra na fila e o worker (`run_worker`) grava os valores mensais em cada série (33 séries cadastradas pela migration, de 1994 a 2026). Um mês já gravado com outro valor é atualizado e a mudança fica em **Revisões de valores**. Um PDF com nome de série desconhecido é recusado e a mensagem lista os nomes: cadastre a grafia na série e use a ação **Reprocessar**.
+
+Leitura: `GET /indices-reajustamento/` (séries; filtros `name`, `base_date`, `active`) e `GET /indices-reajustamento-valores/` (filtros `index`, `name`, `base_date`, `month`, `month_after`, `month_before`; meses como `2025-03-01`).

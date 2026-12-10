@@ -171,12 +171,18 @@ def test_relative_imports_are_resolved(tmp_path, monkeypatch):
 # mostra informação própria nas telas dele usa core.admin_extensions.
 
 DOMAIN_RULES: dict[str, set[str]] = {
-    "core": {"api", "ingestion", "parsers", "workers", "validations"},
-    "api": {"ingestion", "parsers", "workers", "validations"},
-    "ingestion": {"api", "validations"},
-    "workers": {"core", "api", "ingestion", "parsers", "structures", "validations"},
-    "validations": {"api", "ingestion", "parsers"},
+    "core": {"api", "ingestion", "parsers", "workers", "validations", "indices"},
+    "api": {"ingestion", "parsers", "workers", "validations", "indices"},
+    "ingestion": {"api", "validations", "indices"},
+    "workers": {"core", "api", "ingestion", "parsers", "structures", "validations", "indices"},
+    "validations": {"api", "ingestion", "parsers", "indices"},
+    "indices": {"core", "api", "ingestion", "parsers", "validations"},
 }
+
+# O único parsers_* que um app de domínio pode importar diretamente: os
+# índices não passam pelo registro de parsers do ingestion (não são
+# arquivos de metodologia), então o app indices usa o seu leitor.
+ALLOWED_PARSERS = {"indices": {"parsers_indices"}}
 
 # Módulos internos de um app que os outros não podem importar.
 PRIVATE_MODULES = ("workers.backends", "workers.registry")
@@ -184,7 +190,8 @@ PRIVATE_MODULES = ("workers.backends", "workers.registry")
 
 def _domain_violation(package: str, module: str) -> str | None:
     top = _top(module)
-    if top in DOMAIN_RULES[package] or (top.startswith("parsers_") and package in DOMAIN_RULES):
+    allowed = ALLOWED_PARSERS.get(package, set())
+    if top in DOMAIN_RULES[package] or (top.startswith("parsers_") and top not in allowed):
         return f"{package} não pode depender de {top}"
     for private in PRIVATE_MODULES:
         if top != package and (module == private or module.startswith(private + ".")):
@@ -236,6 +243,12 @@ def test_domain_dependency_rule(package):
         ("workers", "ingestion.jobs", False),
         ("workers", "core.models", False),
         ("core", "workers", False),
+        ("indices", "parsers_indices.reader", True),
+        ("indices", "parsers_sicro.rules", False),
+        ("indices", "core.models", False),
+        ("indices", "workers", True),
+        ("ingestion", "parsers_indices", False),
+        ("api", "indices.models", False),
         ("core", "ingestion.models", False),
         ("core", "validations.models", False),
         ("validations", "core.models", True),

@@ -31,3 +31,4 @@ api-composicoes-s3_accessKeys.csv
 !ingestion/tests/reference_cases/**/*.pdf
 *.sqlite3-wal
 *.sqlite3-shm
+!parsers_indices/tests/data/**/*.pdf
