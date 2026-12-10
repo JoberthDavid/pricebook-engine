@@ -1,5 +1,6 @@
 """Autenticação das requisições à API por JWT EdDSA emitido pelo manifold-api."""
 
+import logging
 from types import SimpleNamespace
 
 import jwt
@@ -11,9 +12,28 @@ from rest_framework.authentication import BaseAuthentication, get_authorization_
 from security.exceptions import AuthenticationServiceUnavailable
 from security.jwks import JWKSUnavailableError, jwks_client
 
+logger = logging.getLogger(__name__)
+
 # "user:<id>" quando um usuário chama pelo manifold-api; "service:<id>"
 # quando é um serviço (o composition-engine, por exemplo).
 SUBJECT_PREFIXES = ("user:", "service:")
+
+
+def _reason(exc: InvalidTokenError) -> str:
+    """O motivo da recusa, em texto, para a resposta e o log (sem o token)."""
+    if isinstance(exc, jwt.ExpiredSignatureError):
+        return "expirado"
+    if isinstance(exc, jwt.InvalidAudienceError):
+        return f"audience diferente de {settings.MANIFOLD_JWT_AUDIENCE!r}"
+    if isinstance(exc, jwt.InvalidIssuerError):
+        return f"issuer diferente de {settings.MANIFOLD_JWT_ISSUER!r}"
+    if isinstance(exc, jwt.InvalidSignatureError):
+        return "assinatura não confere com as chaves do JWKS"
+    if isinstance(exc, jwt.MissingRequiredClaimError):
+        return f"falta a claim {exc.claim!r}"
+    if isinstance(exc, jwt.ImmatureSignatureError):
+        return "emitido no futuro (relógios diferentes?)"
+    return str(exc) or exc.__class__.__name__
 
 
 class ManifoldJWTAuthentication(BaseAuthentication):
@@ -35,7 +55,9 @@ class ManifoldJWTAuthentication(BaseAuthentication):
         except JWKSUnavailableError as exc:
             raise AuthenticationServiceUnavailable() from exc
         except InvalidTokenError as exc:
-            raise exceptions.AuthenticationFailed("Token JWT inválido ou expirado.") from exc
+            reason = _reason(exc)
+            logger.warning("JWT recusado: %s", reason)
+            raise exceptions.AuthenticationFailed(f"Token JWT inválido: {reason}") from exc
 
         subject = payload.get("sub")
         if not isinstance(subject, str) or not any(

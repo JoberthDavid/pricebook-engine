@@ -111,6 +111,22 @@ def test_token_signed_by_another_key_is_401(client, key):
     assert get(client, "/composicoes/", token(Ed25519PrivateKey.generate())).status_code == 401
 
 
+@pytest.mark.parametrize(
+    "changes, reason",
+    [
+        ({"aud": "budget-engine"}, "audience diferente de 'pricebook-engine'"),
+        ({"iss": "outro"}, "issuer diferente de 'manifold-api'"),
+        ({"exp": -10}, "expirado"),
+        ({"kid": "desconhecida"}, "Chave de assinatura desconhecida."),
+        ({"drop": ("jti",)}, "falta a claim 'jti'"),
+    ],
+)
+def test_the_reason_is_in_the_response(client, key, changes, reason):
+    private_key, _ = key
+    response = get(client, "/composicoes/", token(private_key, **changes))
+    assert response.json()["detail"] == f"Token JWT inválido: {reason}"
+
+
 def test_bad_authorization_header_is_401(client, key):
     response = client.get("/composicoes/", HTTP_AUTHORIZATION="Token abc", HTTP_ACCEPT="application/json")
     assert response.status_code == 401
