@@ -7,7 +7,7 @@ from datetime import date
 
 from django import forms
 
-from core.models import SourceFile
+from sicro.models import SourceFile
 
 from structures.choices import METHODOLOGY, SICRO, UF
 
@@ -62,28 +62,37 @@ class DataBaseUploadForm(forms.Form):
 
 class SourceFileAdminForm(forms.ModelForm):
     """
-    Cadastro de um arquivo só, pelo admin. Ao receber um arquivo novo,
-    calcula nome original, SHA-256 e formato (upload.describe) e recusa
+    Cadastro de um arquivo só, pelo admin. O arquivo vai para o core
+    (core.files.store, no save do admin); aqui ele é lido para recusar
     conteúdo idêntico ao de outro arquivo já enviado.
     """
 
+    arquivo = forms.FileField(
+        label="Arquivo de origem",
+        required=False,
+        help_text="Relatório do SICRO (.xlsx ou .pdf). Ao editar, deixe vazio para manter o arquivo atual.",
+    )
+
     class Meta:
         model = SourceFile
-        exclude = ["original_name", "sha256", "file_format", "uploaded_at"]
+        exclude = ["upload"]
 
-    def clean_source_file(self):
+    def clean_arquivo(self):
         from ingestion import upload
 
-        uploaded = self.cleaned_data.get("source_file")
-        self.details = {}
-        if uploaded is None or "source_file" not in self.changed_data:
-            return uploaded
+        uploaded = self.cleaned_data.get("arquivo")
+        self.content = None
+        if uploaded is None:
+            if self.instance.upload_id is None:
+                raise forms.ValidationError("Envie o arquivo.")
+            return None
+        if not uploaded.name.lower().endswith((".xlsx", ".pdf")):
+            raise forms.ValidationError("Só arquivos .xlsx e .pdf são aceitos.")
         uploaded.seek(0)
         content = uploaded.read()
-        uploaded.seek(0)
         details = upload.describe(content, uploaded.name)
-        existing = upload.identical_to(details["sha256"], exclude_pk=self.instance.pk)
+        existing = upload.identical_to(details["sha256"], exclude_pk=self.instance.upload_id)
         if existing is not None:
             raise forms.ValidationError(f"Conteúdo idêntico ao de {existing}, já enviado.")
-        self.details = details
+        self.content = content
         return uploaded

@@ -1,6 +1,5 @@
 """Séries, grafias, valores, publicações (a fila) e revisões dos índices de reajustamento."""
 
-from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.utils import timezone
 
@@ -76,14 +75,13 @@ class IndexPublication(models.Model):
     ]
     ACTIVE = (NA_FILA, EM_ANDAMENTO)
 
-    file = models.FileField(
+    upload = models.OneToOneField(
+        'core.File',
         verbose_name='Arquivo',
-        upload_to='indices/publicacoes/',
-        validators=[FileExtensionValidator(['pdf'])],
+        on_delete=models.CASCADE,
+        related_name='indices_publication',
+        help_text='O arquivo recebido (core). Apagar a publicação apaga também o arquivo.',
     )
-    original_name = models.CharField(verbose_name='Nome do arquivo enviado', max_length=255)
-    sha256 = models.CharField(verbose_name='SHA-256', max_length=64, unique=True)
-    uploaded_at = models.DateTimeField(verbose_name='Enviado em', default=timezone.now)
     status = models.CharField(verbose_name='Situação', max_length=2, choices=STATUSES, default=NA_FILA, db_index=True)
     queued_at = models.DateTimeField(verbose_name='Entrada na fila', default=timezone.now)
     started_at = models.DateTimeField(verbose_name='Início', null=True, blank=True)
@@ -103,6 +101,14 @@ class IndexPublication(models.Model):
 
     def __str__(self):
         return self.original_name
+
+    @property
+    def original_name(self):
+        return self.upload.original_name
+
+    @property
+    def uploaded_at(self):
+        return self.upload.uploaded_at
 
 
 class AdjustmentIndexValue(models.Model):

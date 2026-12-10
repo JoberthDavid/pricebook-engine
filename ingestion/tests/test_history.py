@@ -11,7 +11,7 @@ from unittest import mock
 import pytest
 from django.urls import reverse
 
-from core.models import GenericItem
+from sicro.models import GenericItem
 from ingestion.models import IngestionIssue, IngestionRun
 from ingestion import pipeline
 from ingestion.tests.test_pipeline import (
@@ -102,7 +102,7 @@ def test_admin_filters_items_with_problems(admin_client, settings):
     run = IngestionRun.objects.create(source_file=sf, outcome="PA")
     IngestionIssue.objects.create(run=run, action="IG", item_kind="CO", code="0307731", message="composição 0307731 ignorada: teste")
 
-    url = reverse("admin:core_genericitem_changelist")
+    url = reverse("admin:sicro_genericitem_changelist")
     with_problem = admin_client.get(url, {"problemas": "sim"})
     without_problem = admin_client.get(url, {"problemas": "nao"})
 
@@ -111,11 +111,11 @@ def test_admin_filters_items_with_problems(admin_client, settings):
     assert [item.code for item in without_problem.context["cl"].result_list] == ["4011209"]
 
     item = GenericItem.objects.get(code="0307731")
-    page = admin_client.get(reverse("admin:core_genericitem_change", args=[item.pk]))
+    page = admin_client.get(reverse("admin:sicro_genericitem_change", args=[item.pk]))
     assert "composição 0307731 ignorada: teste" in page.content.decode()
 
-    for name in ("ingestion_ingestionissue", "ingestion_ingestionrun", "core_sourcefile"):
+    for name in ("ingestion_ingestionissue", "ingestion_ingestionrun", "sicro_sourcefile"):
         assert admin_client.get(reverse(f"admin:{name}_changelist")).status_code == 200
-    assert admin_client.get(reverse("admin:core_sourcefile_change", args=[sf.pk])).status_code == 200
+    assert admin_client.get(reverse("admin:sicro_sourcefile_change", args=[sf.pk])).status_code == 200
     issues = admin_client.get(reverse("admin:ingestion_ingestionissue_changelist"), {"run__id__exact": run.pk})
     assert issues.status_code == 200 and len(issues.context["cl"].result_list) == 1

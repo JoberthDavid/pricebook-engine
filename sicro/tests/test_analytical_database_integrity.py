@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.test import TestCase
 
-from core.models import (
+from sicro.models import (
     SourceFile,
     Composition,
     GenericItem,
@@ -11,7 +11,7 @@ from core.models import (
     Unit,
 )
 
-from core.usefuls.choices import (
+from sicro.usefuls.choices import (
     SICRO,
     GOIAS,
     ONERADO,
@@ -27,7 +27,6 @@ class AnalyticalCompositionDatabaseIntegrityTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base="2023-01-01",
-            source_file="an.xlsx",
             type_system=ONERADO,
             type_file=ANALITICO,
             status=True,

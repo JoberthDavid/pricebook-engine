@@ -24,8 +24,8 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from core import admin_extensions
-from core.models import Composition, SourceFile
-from core.usefuls.choices import SINTETICO
+from sicro.models import Composition, SourceFile
+from sicro.usefuls.choices import SINTETICO
 from validations import jobs
 from validations.forms import ValidateDataBaseForm
 from validations.models import CompositionValidation, ValidationRequest

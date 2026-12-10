@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from django.db.models import Prefetch
 
-from core.models import (
+from sicro.models import (
     AuxiliaryActivityItem,
     Composition,
     EquipmentItem,

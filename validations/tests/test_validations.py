@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from core.models import Composition, GenericItem, MonetaryValue, SourceFile, Unit
+from sicro.models import Composition, GenericItem, MonetaryValue, SourceFile, Unit
 from validations import jobs
 from validations.manifold import CalculationContext, CalculationError, ManifoldClient, ManifoldUnavailable
 from validations.models import CompositionValidation, ValidationRequest
@@ -30,7 +30,6 @@ CODES = ("0307731", "0307732", "0307733")
 def source_file(type_file, uf="DF", type_system="ON", data_base=JULY):
     return SourceFile.objects.create(
         methodology="SC", uf=uf, type_system=type_system, type_file=type_file, data_base=data_base,
-        source_file=f"{type_file}-{uf}-{type_system}-{data_base}.xlsx",
     )  # fmt: skip
 
 
@@ -309,7 +308,7 @@ def admin(admin_client, settings):
 def test_admin_action_enqueues_only_synthetics(admin, si):
     an = SourceFile.objects.get(type_file="AN")
     response = admin.post(
-        reverse("admin:core_sourcefile_changelist"),
+        reverse("admin:sicro_sourcefile_changelist"),
         {"action": "validate_compositions", "_selected_action": [si.pk, an.pk]},
         follow=True,
     )
@@ -325,7 +324,7 @@ def test_admin_pages_and_filter(admin, si):
     request = ValidationRequest.objects.get()
 
     def codes(value):
-        response = admin.get(reverse("admin:core_composition_changelist"), {"validacao": value})
+        response = admin.get(reverse("admin:sicro_composition_changelist"), {"validacao": value})
         assert response.status_code == 200
         return sorted(c.generic_item.code for c in response.context["cl"].result_list)
 
@@ -337,7 +336,7 @@ def test_admin_pages_and_filter(admin, si):
     by_request = admin.get(reverse("admin:validations_compositionvalidation_changelist"), {"request__id__exact": request.pk})
     assert len(by_request.context["cl"].result_list) == 3
     composition = Composition.objects.get(generic_item__code="0307732")
-    page = admin.get(reverse("admin:core_composition_change", args=[composition.pk]))
+    page = admin.get(reverse("admin:sicro_composition_change", args=[composition.pk]))
     assert "Validações pelo composition-engine" in page.content.decode()
 
 
@@ -437,13 +436,13 @@ def test_validate_data_base_page(admin, si):
 @pytest.mark.django_db
 def test_validate_buttons_and_composition_action(admin, si):
     tool = reverse("admin:validations_validationrequest_validate_data_base")
-    for list_url in ("admin:core_sourcefile_changelist", "admin:core_composition_changelist",
+    for list_url in ("admin:sicro_sourcefile_changelist", "admin:sicro_composition_changelist",
                      "admin:validations_validationrequest_changelist"):  # fmt: skip
         assert tool in admin.get(reverse(list_url)).content.decode(), list_url
 
     composition = Composition.objects.get(generic_item__code="0307731")
     response = admin.post(
-        reverse("admin:core_composition_changelist"),
+        reverse("admin:sicro_composition_changelist"),
         {"action": "validate_selected_compositions", "_selected_action": [composition.pk]},
         follow=True,
     )

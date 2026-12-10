@@ -6,7 +6,7 @@ from datetime import date
 
 from django import forms
 
-from core.usefuls.choices import METHODOLOGY, NAO_APLICAVEL, TYPE_SYSTEM, UF
+from sicro.usefuls.choices import METHODOLOGY, NAO_APLICAVEL, TYPE_SYSTEM, UF
 
 
 class MonthField(forms.CharField):

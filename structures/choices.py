@@ -2,7 +2,7 @@
 Códigos do domínio: metodologia, tipo de arquivo, sistema, grupos,
 classificação monetária e UF.
 
-Movido de `core/usefuls/choices.py`, que agora reexporta tudo daqui.
+Movido de `core/usefuls/choices.py` (hoje `sicro/usefuls/choices.py`), que reexporta tudo daqui.
 As constantes e as listas de opções (`UF`, `FILE`, `METHODOLOGY`…) são
 as mesmas, valor por valor e rótulo por rótulo, porque os models e as
 migrations dependem delas. Mudar um rótulo aqui faz o Django pedir uma
@@ -300,7 +300,7 @@ class Uf(_Code):
 
 
 # O que `from structures.choices import *` traz: as constantes e listas
-# do módulo original (o que core.usefuls.choices reexporta) e as
+# do módulo original (o que sicro.usefuls.choices reexporta) e as
 # enumerações.
 __all__ = [name for name in dir() if name.isupper()] + [
     "Methodology",

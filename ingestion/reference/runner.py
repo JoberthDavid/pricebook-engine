@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from unittest import mock
 
-from core.models import SourceFile
+from sicro.models import SourceFile
 from ingestion import jobs
 from ingestion.reference.cases import ReferenceCase
 
@@ -24,7 +24,7 @@ def run_case(case: ReferenceCase) -> None:
     contents: dict[str, bytes] = {}
 
     def read_local(source_file: SourceFile) -> bytes:
-        return contents[str(source_file.source_file)]
+        return contents[source_file.pk]
 
     with mock.patch.object(jobs, "read_content", side_effect=read_local):
         for reference_file in case.files:
@@ -38,9 +38,8 @@ def run_case(case: ReferenceCase) -> None:
                 type_system=reference_file.type_system,
                 type_file=reference_file.type_file,
                 data_base=reference_file.data_base,
-                source_file=f"reference/{case.name}/{reference_file.file}",
             )
-            contents[str(source_file.source_file)] = path.read_bytes()
+            contents[source_file.pk] = path.read_bytes()
 
             queued = jobs.enqueue_file(source_file)
             run = jobs.claim_next()

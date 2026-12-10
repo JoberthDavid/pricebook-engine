@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from core.models import (
+from sicro.models import (
     Composition,
     EquipmentItem,
     WorkmanItem,

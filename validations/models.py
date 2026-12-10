@@ -19,8 +19,8 @@ from decimal import Decimal
 from django.db import models
 from django.utils import timezone
 
-from core.models import Composition, SourceFile
-from core.usefuls.choices import SINTETICO
+from sicro.models import Composition, SourceFile
+from sicro.usefuls.choices import SINTETICO
 
 
 class ValidationRequest(models.Model):

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from core.models import (
+from sicro.models import (
     AuxiliaryActivityItem,
     Composition,
     EquipmentItem,

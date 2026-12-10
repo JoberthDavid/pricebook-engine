@@ -2,7 +2,7 @@
 
 {% block object-tools-items %}
   {% if has_add_permission %}
-    <li><a href="{% url 'admin:core_sourcefile_upload_data_base' %}" class="addlink">Enviar data-base</a></li>
+    <li><a href="{% url 'admin:sicro_sourcefile_upload_data_base' %}" class="addlink">Enviar data-base</a></li>
   {% endif %}
   {% for label, url in extension_tools %}
     <li><a href="{{ url }}">{{ label }}</a></li>

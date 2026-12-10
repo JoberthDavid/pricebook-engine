@@ -72,8 +72,9 @@ class SicroAsphaltMaterialAdmin(admin.ModelAdmin):
 class PricePublicationAdmin(admin.ModelAdmin):
     list_display = ['original_name', 'status', 'scope', 'meses', 'values_count', 'missing_count', 'new_values', 'revised_values', 'uploaded_at', 'finished_at']
     list_filter = ['status', 'scope']
-    search_fields = ['original_name', 'summary']
-    readonly_fields = [f.name for f in PricePublication._meta.fields if f.name != 'issues'] + ['problemas']
+    search_fields = ['upload__original_name', 'summary']
+    list_select_related = ['upload']
+    readonly_fields = ['original_name', 'uploaded_at'] + [f.name for f in PricePublication._meta.fields if f.name != 'issues'] + ['problemas']
     exclude = ['issues']
     actions = ['reprocess']
     change_list_template = "admin/anp/pricepublication/change_list.html"

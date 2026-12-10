@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from core.models import (
+from sicro.models import (
     SourceFile,
     GenericItem,
     GenericDescription,
@@ -18,7 +18,7 @@ from core.models import (
     TransportItem,
 )
 
-from core.usefuls.choices import (
+from sicro.usefuls.choices import (
     SICRO,
     GOIAS,
     DISTRITO_FEDERAL,
@@ -62,7 +62,6 @@ class ViewSetIntegrationTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base=date(2023, 7, 1),
-            source_file="si_2023.xlsx",
             type_system=ONERADO,
             type_file=SINTETICO,
             status=True,
@@ -72,7 +71,6 @@ class ViewSetIntegrationTests(TestCase):
             methodology=SICRO,
             uf=GOIAS,
             data_base=date(2024, 7, 1),
-            source_file="si_2024.xlsx",
             type_system=ONERADO,
             type_file=SINTETICO,
             status=True,
@@ -82,7 +80,6 @@ class ViewSetIntegrationTests(TestCase):
             methodology=SICRO,
             uf=DISTRITO_FEDERAL,
             data_base=date(2025, 7, 1),
-            source_file="inactive.xlsx",
             type_system=ONERADO,
             type_file=SINTETICO,
             status=False,

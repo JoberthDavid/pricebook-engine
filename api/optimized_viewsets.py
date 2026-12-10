@@ -3,7 +3,7 @@ from rest_framework import filters
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
 from api.viewsets import ReadOnly
-from core.models import (
+from sicro.models import (
     Composition,
     EquipmentItem,
     WorkmanItem,

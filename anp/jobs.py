@@ -22,7 +22,6 @@ Regras da gravação:
 
 from __future__ import annotations
 
-import hashlib
 import io
 import logging
 import zipfile
@@ -31,11 +30,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 
-from django.core.files.base import ContentFile
 from django.db import transaction
 from django.utils import timezone
 
 import workers
+from core import files
+from core.models import ANP
 from anp.models import (
     AsphaltPrice,
     AsphaltPriceRevision,
@@ -64,10 +64,6 @@ class Upload:
     message: str = ""
 
 
-def sha256(content: bytes) -> str:
-    return hashlib.sha256(content).hexdigest()
-
-
 def expand(name: str, content: bytes) -> list[tuple[str, bytes]]:
     """Uma planilha vira [(nome, conteúdo)]; um .zip vira as planilhas que ele tem (em qualquer pasta)."""
     if not name.lower().endswith(".zip"):
@@ -86,13 +82,10 @@ def store(name: str, content: bytes) -> Upload:
     """Grava uma planilha como publicação e coloca na fila. Conteúdo repetido é recusado."""
     if not name.lower().endswith(SPREADSHEETS):
         return Upload(name, None, "não é uma planilha .xlsx ou .xls")
-    digest = sha256(content)
-    existing = PricePublication.objects.filter(sha256=digest).first()
-    if existing is not None:
-        return Upload(name, None, f"conteúdo idêntico ao já enviado em {existing.original_name!r}")
-    publication = PricePublication(original_name=name, sha256=digest)
-    publication.file.save(name, ContentFile(content), save=False)
-    publication.save()
+    stored = files.store(ANP, name, content)
+    if not stored.ok:
+        return Upload(name, None, stored.message)
+    publication = PricePublication.objects.create(upload=stored.file)
     transaction.on_commit(workers.notify)
     return Upload(name, publication)
 
@@ -164,9 +157,7 @@ def products_by_label() -> dict[str, AsphaltProduct]:
 
 def run_publication(publication: PricePublication) -> PricePublication:
     try:
-        with publication.file.open("rb") as handle:
-            content = handle.read()
-        result = reader.read(content, sheet_name="Relatorio")
+        result = reader.read(files.read(publication.upload), sheet_name="Relatorio")
     except Exception as exc:  # planilha corrompida, storage fora do ar
         logger.exception("falha ao ler %s", publication)
         return _finish(publication, PricePublication.FALHA, f"falha ao ler o arquivo: {exc}", [])

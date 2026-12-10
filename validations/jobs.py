@@ -35,8 +35,8 @@ from django.db import transaction
 from django.utils import timezone
 
 import workers
-from core.models import Composition, MonetaryValue, SourceFile
-from core.usefuls.choices import ANALITICO, SINTETICO
+from sicro.models import Composition, MonetaryValue, SourceFile
+from sicro.usefuls.choices import ANALITICO, SINTETICO
 from validations.manifold import CalculationContext, CalculationError, ManifoldClient, ManifoldUnavailable
 from validations.models import CompositionValidation, ValidationRequest
 

@@ -16,7 +16,7 @@ from collections.abc import Iterable
 
 from django.utils import timezone
 
-from core.models import SourceFile
+from sicro.models import SourceFile
 from ingestion.models import IngestionIssue, IngestionRun
 from structures.result import ParseIssue
 

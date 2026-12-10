@@ -1,0 +1,39 @@
+name: Gerar migrations (temporário)
+
+on:
+  push:
+    branches: [refactor-core-arquivos]
+
+permissions:
+  contents: read
+
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    env:
+      SECRET_KEY: ci-only-secret-key
+      AWS_ACCESS_KEY_ID: ci-dummy
+      AWS_SECRET_ACCESS_KEY: ci-dummy
+      AWS_STORAGE_BUCKET_NAME: ci-dummy
+      AWS_S3_REGION_NAME: us-east-1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+      - run: pip install -r requirements-dev.txt
+      - run: |
+          mkdir -p /tmp/seeds
+          mv indices/migrations/0002_seed_rodoviario.py anp/migrations/0002_seed.py /tmp/seeds/
+          python manage.py makemigrations core sicro ingestion validations indices anp
+          python manage.py check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: migrations
+          path: |
+            core/migrations/
+            sicro/migrations/
+            ingestion/migrations/
+            validations/migrations/
+            indices/migrations/
+            anp/migrations/
