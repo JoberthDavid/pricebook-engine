@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     'structures',
     'parsers',
     'parsers_sicro',
+    'accounts',
     'core',
     'sicro',
     'workers',
@@ -158,6 +159,9 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # https://docs.djangoproject.com/en/4.2/ref/settings/#databases
 
 default_dburl = 'sqlite:///' + str(BASE_DIR / 'db.sqlite3')
+# Usuário do admin com login por e-mail, como no manifold-api.
+AUTH_USER_MODEL = 'accounts.User'
+
 DATABASES = {
     'default': config('DATABASE_URL', default=default_dburl, cast=dburl),
 }

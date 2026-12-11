@@ -10,6 +10,7 @@ Cada app cuida de um domínio:
 
 | App | Conteúdo |
 |---|---|
+| `accounts` | Usuário do admin com login por e-mail (o mesmo modelo do manifold-api); a API continua com o JWT do manifold |
 | `core` | Arquivos recebidos de todas as fontes (`core.File`: arquivo, nome original, SHA-256, formato, tamanho, fonte), a recusa de conteúdo repetido e as extensões de admin. Não depende de nenhum outro app |
 | `sicro` | Catálogo do SICRO e a API de leitura dele (`/arquivos-base/`, `/itens/`, `/composicoes/`, `/valores-monetarios/`…): arquivos de origem (o que cada relatório é: metodologia, UF, data-base, sistema e tipo, apontando para o `core.File`), itens, descrições, valores, composições e insumos |
 | `ingestion` | Entrada das planilhas: fila e histórico de processamento (models próprios), gravação, a recepção dos relatórios do SICRO na tela única de envio e testes de referência |

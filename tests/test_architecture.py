@@ -71,7 +71,7 @@ def _top(module: str) -> str:
     return module.split(".")[0]
 
 
-DJANGO_APPS = {"core", "security", "sicro", "ingestion", "workers", "validations", "indices", "anp"}
+DJANGO_APPS = {"accounts", "core", "security", "sicro", "ingestion", "workers", "validations", "indices", "anp"}
 
 
 def _violation(package: str, path: Path, module: str) -> str | None:
@@ -183,6 +183,8 @@ DOMAIN_RULES: dict[str, set[str]] = {
     "ingestion": {"validations", "indices", "anp"},
     "workers": {"core", "sicro", "ingestion", "parsers", "structures", "validations", "indices", "anp"},
     "validations": {"ingestion", "parsers", "indices", "anp"},
+    # accounts: o usuário do admin (login por e-mail, como no manifold-api); não depende de ninguém.
+    "accounts": {"core", "sicro", "ingestion", "parsers", "workers", "validations", "indices", "anp", "security"},
     # security: autenticação da API (JWT do manifold-api); os apps usam, ele não usa ninguém.
     "security": {"core", "sicro", "ingestion", "parsers", "workers", "validations", "indices", "anp"},
 }
