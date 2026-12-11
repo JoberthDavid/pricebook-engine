@@ -103,7 +103,7 @@ O CI (`.github/workflows/ci.yml`) roda lint e testes unitários em Python 3.10 a
 
 A validação é pedida no admin, de três jeitos: o botão **Validar data-base** (no topo das listas de arquivos de origem, de composições e de pedidos de validação), para todas as composições do mês em todas as UFs e sistemas ou nos escolhidos; a ação **Validar estas composições**, na lista de composições, só para as selecionadas; ou a ação **Validar composições (composition-engine)** em SIs selecionados. O pedido entra na fila (**Pedidos de validação**) e o worker (`run_worker`) calcula cada composição do analítico do mês no composition-engine, pelo manifold-api, e compara com o preço do SI. Diferença de até `VALIDATION_TOLERANCE` (padrão R$ 0,02) conta como validada.
 
-Para funcionar, no `.env`: `MANIFOLD_API_BASE_URL` e `MANIFOLD_SERVICE_TOKEN` (a credencial do Service `pricebook-engine` no manifold-api). O cadastro no manifold-api está em `docs/manifold/configurar_pricebook_validacao.py`. Em desenvolvimento, o pricebook-engine roda na porta 8003 (`./scripts/dev.sh`), a que o manifold-api usa para os dados do composition-engine.
+Para funcionar, no `.env`: `MANIFOLD_API_BASE_URL` e `MANIFOLD_SERVICE_TOKEN` (a credencial do Service `pricebook-engine` no manifold-api). O cadastro no manifold-api é feito pelo `scripts/configurar_ambiente_local.py` do manifold-api (ver `docs/manifold/README.md`). Em desenvolvimento, o pricebook-engine roda na porta 8003 (`./scripts/dev.sh`), a que o manifold-api usa para os dados do composition-engine.
 
 ## Índices de reajustamento
 
@@ -146,4 +146,4 @@ A API exige login, como no budget-engine: um JWT EdDSA emitido pelo manifold-api
 
 Sem token: 401. Token sem o scope da rota: 403. JWKS fora do ar ou não configurado: 503. A página inicial (`/`) aceita qualquer token válido. O admin continua com o login do Django.
 
-No `.env`: `MANIFOLD_JWKS_URL` (por exemplo `http://127.0.0.1:8000/.well-known/jwks.json`), `MANIFOLD_JWT_ISSUER` (padrão `manifold-api`) e `MANIFOLD_JWT_AUDIENCE` (padrão `pricebook-engine`). No manifold-api, a integração que lê o pricebook-engine precisa emitir o JWT: `docs/manifold/configurar_pricebook_jwt.py`.
+No `.env`: `MANIFOLD_JWKS_URL` (por exemplo `http://127.0.0.1:8000/.well-known/jwks.json`), `MANIFOLD_JWT_ISSUER` (padrão `manifold-api`) e `MANIFOLD_JWT_AUDIENCE` (padrão `pricebook-engine`). No manifold-api, a integração `pricebook-engine` (que lê este serviço) emite o JWT com audience `pricebook-engine` e scope `sicro:read`; o `scripts/configurar_ambiente_local.py` do manifold-api deixa tudo configurado.

@@ -808,7 +808,7 @@ admin (SI) → ValidationRequest "na fila" → worker (app workers)
   como falha. Vinte cálculos seguidos com erro também param o pedido.
 - O manifold-api responde 502 a qualquer erro no composition-engine;
   esses casos ficam como "erro no cálculo" daquela composição.
-- Cadastro no manifold-api: `docs/manifold/configurar_pricebook_validacao.py`.
+- Cadastro no manifold-api: `scripts/configurar_ambiente_local.py` do manifold-api (ver `docs/manifold/README.md`).
 - `valores-monetarios` ganhou o filtro `source_file_uf`. O
   composition-engine ainda não o envia: com preços de mais de uma UF no
   mesmo mês, ele precisa passar a enviar a UF do cálculo.
