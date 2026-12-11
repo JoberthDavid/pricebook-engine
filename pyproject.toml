@@ -12,7 +12,7 @@ select = ["E9", "F63", "F7", "F82"]
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
-testpaths = ["core/tests", "sicro/tests", "ingestion/tests", "validations/tests", "workers/tests", "structures/tests", "parsers/tests", "parsers_sicro/tests", "parsers_indices/tests", "parsers_anp/tests", "indices/tests", "anp/tests", "security/tests", "accounts/tests", "tests"]
+testpaths = ["core/tests", "sicro/tests", "ingestion/tests", "validations/tests", "workers/tests", "structures/tests", "parsers/tests", "parsers_sicro/tests", "parsers_indices/tests", "parsers_anp/tests", "indices/tests", "anp/tests", "security/tests", "tests"]
 addopts = "-m 'not integration'"
 markers = [
     "real_auth: usa a autenticação JWT de verdade (sem o token automático dos testes).",

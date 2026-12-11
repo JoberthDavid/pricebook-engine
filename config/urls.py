@@ -18,7 +18,6 @@ from django.contrib import admin
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from accounts.sso import manifold_login
 from anp.urls import router as anp_router
 from indices.urls import router as indices_router
 from sicro.urls import router as sicro_router
@@ -32,8 +31,6 @@ for app_router in (validations_router, indices_router, anp_router, sicro_router)
     api.registry.extend(app_router.registry)
 
 urlpatterns = [
-    # Login integrado: o admin do Manifold envia o token para cá (app accounts).
-    path('admin/sso/', manifold_login, name='manifold_login'),
     path('admin/', admin.site.urls),
     path('', include(api.urls)),
 ]

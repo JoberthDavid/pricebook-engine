@@ -64,7 +64,6 @@ INSTALLED_APPS = [
     'structures',
     'parsers',
     'parsers_sicro',
-    'accounts',
     'core',
     'sicro',
     'workers',
@@ -109,7 +108,6 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
-                'accounts.context_processors.manifold',
             ],
         },
     },
@@ -122,16 +120,6 @@ TEMPLATES = [
 # Sem endereço ou token, os pedidos de validação terminam em falha com
 # essa explicação.
 MANIFOLD_API_BASE_URL = config('MANIFOLD_API_BASE_URL', default='')
-
-# Usuários com login pelo e-mail (mesmo modelo do manifold-api) e login
-# integrado: o admin do Manifold abre este admin com um JWT de uso único
-# (app accounts). MANIFOLD_ADMIN_AUDIENCE tem de ser igual à audience da
-# aplicação cadastrada no Manifold.
-AUTH_USER_MODEL = 'accounts.User'
-MANIFOLD_ADMIN_AUDIENCE = config('MANIFOLD_ADMIN_AUDIENCE', default='pricebook-engine-admin')
-MANIFOLD_ADMIN_URL = config(
-    'MANIFOLD_ADMIN_URL', default=(MANIFOLD_API_BASE_URL.rstrip('/') + '/admin/') if MANIFOLD_API_BASE_URL else '/admin/'
-)
 MANIFOLD_SERVICE_TOKEN = config('MANIFOLD_SERVICE_TOKEN', default='')
 MANIFOLD_CALCULATE_PATH = config(
     'MANIFOLD_CALCULATE_PATH', default='/api/integrations/composition-engine/calcular-composicao/'
