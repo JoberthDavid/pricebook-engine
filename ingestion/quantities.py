@@ -74,10 +74,10 @@ def eligible(source_file: SourceFile) -> str | None:
     """Por que o arquivo não serve para a correção (None: serve)."""
     if source_file.type_file != ANALITICO:
         return "não é o analítico"
-    if source_file.file_format != "pdf":
-        return "não é PDF (a correção é do analítico em PDF)"
     if source_file.upload_id is None or not File.objects.filter(pk=source_file.upload_id).exists():
         return "sem o arquivo enviado"
+    if source_file.file_format != "pdf":
+        return "não é PDF (a correção é do analítico em PDF)"
     return None
 
 
