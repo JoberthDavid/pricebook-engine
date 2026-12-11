@@ -147,3 +147,9 @@ A API exige login, como no budget-engine: um JWT EdDSA emitido pelo manifold-api
 Sem token: 401. Token sem o scope da rota: 403. JWKS fora do ar ou não configurado: 503. A página inicial (`/`) aceita qualquer token válido. O admin continua com o login do Django.
 
 No `.env`: `MANIFOLD_JWKS_URL` (por exemplo `http://127.0.0.1:8000/.well-known/jwks.json`), `MANIFOLD_JWT_ISSUER` (padrão `manifold-api`) e `MANIFOLD_JWT_AUDIENCE` (padrão `pricebook-engine`). No manifold-api, a integração que lê o pricebook-engine precisa emitir o JWT: `docs/manifold/configurar_pricebook_jwt.py`.
+
+## Usuários e login integrado pelo Manifold
+
+Os usuários usam o mesmo modelo do manifold-api: login pelo e-mail (app `accounts`, `AUTH_USER_MODEL = 'accounts.User'`). No admin do Manifold, a página inicial tem **Abrir outro admin**: o Manifold envia um JWT de uso único (60 s, audience `pricebook-engine-admin`, scope `admin:login`) para `/admin/sso/`, que confere o token pelo JWKS do Manifold, cria ou atualiza o usuário pelo e-mail e abre a sessão. Quem pode entrar, e se entra como superusuário, é definido no usuário do Manifold.
+
+O login com senha no admin vale só para superusuário. Variáveis opcionais: `MANIFOLD_ADMIN_AUDIENCE` (padrão `pricebook-engine-admin`) e `MANIFOLD_ADMIN_URL` (padrão `MANIFOLD_API_BASE_URL` + `/admin/`).
