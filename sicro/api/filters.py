@@ -1,4 +1,5 @@
 import django_filters
+from django.db.models import Q
 
 from sicro.models import (
 SourceFile,
@@ -182,6 +183,13 @@ class GenericItemFilter(django_filters.FilterSet):
         lookup_expr="startswith",
     )
 
+    # Busca em tempo real do eng-app: um só termo que casa com o
+    # início do código ou com qualquer trecho da descrição, sem
+    # diferenciar maiúsculas.
+    search = django_filters.CharFilter(
+        method="filter_search",
+    )
+
     class Meta:
         model = GenericItem
         fields = [
@@ -189,7 +197,19 @@ class GenericItemFilter(django_filters.FilterSet):
             "code",
             "descriptions",
             "descriptions__group",
+            "search",
         ]
+
+    def filter_search(self, queryset, name, value):
+        term = value.strip()
+
+        if not term:
+            return queryset
+
+        return queryset.filter(
+            Q(code__istartswith=term)
+            | Q(descriptions__description__icontains=term)
+        ).distinct()
 
 
 class GenericDescriptionFilter(django_filters.FilterSet):

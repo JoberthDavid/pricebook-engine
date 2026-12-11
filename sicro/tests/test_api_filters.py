@@ -232,6 +232,44 @@ class GenericItemFilterTests(TestCase):
             [self.item_1],
         )
 
+    def test_search_matches_code_prefix(self):
+        filtered = GenericItemFilter(
+            data={"search": "m2"},
+            queryset=GenericItem.objects.all(),
+        ).qs
+
+        self.assertEqual(list(filtered), [self.item_2])
+
+    def test_search_matches_description_fragment_ignoring_case(self):
+        filtered = GenericItemFilter(
+            data={"search": "portland"},
+            queryset=GenericItem.objects.all(),
+        ).qs
+
+        self.assertEqual(list(filtered), [self.item_1])
+
+    def test_search_does_not_duplicate_items(self):
+        extra = GenericDescription.objects.create(
+            description="Cimento CP-II",
+            group=MATERIAL,
+        )
+        extra.generic_items.add(self.item_1)
+
+        filtered = GenericItemFilter(
+            data={"search": "cimento"},
+            queryset=GenericItem.objects.all(),
+        ).qs
+
+        self.assertEqual(list(filtered), [self.item_1])
+
+    def test_blank_search_returns_everything(self):
+        filtered = GenericItemFilter(
+            data={"search": "  "},
+            queryset=GenericItem.objects.all(),
+        ).qs
+
+        self.assertEqual(filtered.count(), 2)
+
     def test_filter_by_description_group_prefix(self):
         queryset = GenericItem.objects.all()
 
