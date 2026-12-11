@@ -50,6 +50,10 @@ O app `workers` separa o transporte do negócio: o `ingestion` guarda a fila (no
 
 Ele processa um arquivo de cada vez e nunca dois da mesma data-base ao mesmo tempo. Ctrl+C (ou o SIGTERM de um deploy) termina o arquivo atual antes de sair. Um item que fique "Em andamento" por mais de duas horas (worker morto no meio) é marcado como falha e libera a data-base. Um item ainda "Na fila" pode ser cancelado pela ação **Cancelar** em Processamentos. A tela **Filas de processamento** (app `workers`, no admin) mostra se há worker rodando e, para cada fila, o que está em andamento, os próximos e os últimos que terminaram; ela se atualiza sozinha. Detalhes: `ingestion/jobs.py`, `workers/__init__.py` e a seção 15 de [`docs/arquitetura-parser.md`](docs/arquitetura-parser.md).
 
+### Composições ignoradas por quantidade em branco
+
+O analítico em PDF traz algumas linhas de insumo sem quantidade, só com os custos, e a leitura normal ignora a composição inteira. A ação **Recalcular composições ignoradas por quantidade em branco** (Arquivos de origem, só para o analítico em PDF) procura essas composições no último processamento e, se houver alguma, põe o arquivo de novo na fila. Nessa passada, a quantidade em branco vira **custo total ÷ custo unitário da linha**, exceto em equipamentos (que continuam ignorados). Cada quantidade calculada fica como aviso, com a conta; quando a conta não sai (custo unitário zero, custos ausentes ou um resultado que não reproduz o custo total), a composição continua ignorada e o problema registra a tentativa e o motivo. Os processamentos feitos assim aparecem com o filtro *Quantidade em branco pelo custo da linha*.
+
 ## Configuração
 
 Crie um `.env` a partir do `.env.example`. As variáveis obrigatórias são `SECRET_KEY` e as quatro `AWS_*`. Sem `DATABASE_URL`, o banco é o `db.sqlite3` na raiz do projeto.

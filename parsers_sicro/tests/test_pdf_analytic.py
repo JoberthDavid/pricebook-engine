@@ -167,3 +167,92 @@ def test_generated_nothing_usable_is_refused():
 
     assert not result.ok and result.compositions == ()
     assert [e.message for e in result.errors] == ["nenhuma composição aproveitável no PDF"]
+
+
+# ----------------------------------------------------------------------
+# Quantidade em branco: custo total ÷ custo unitário da linha
+# ----------------------------------------------------------------------
+
+from dataclasses import replace  # noqa: E402
+
+from parsers.readers import pdf as pdf_reader  # noqa: E402
+from parsers_sicro import pdf_analytic  # noqa: E402
+
+# (página, código do insumo): a quantidade some da primeira linha desse insumo no PDF de amostra.
+BLANKS = {(1, "P9821"), (1, "M0786"), (2, "E9740")}
+
+
+@pytest.fixture
+def blank_quantities(monkeypatch):
+    """O PDF de amostra com a coluna Quantidade em branco em três linhas (como no PDF publicado)."""
+    original = pdf_analytic._lines
+
+    def lines(content):
+        done = set()
+        for line in original(content):
+            words = line.line.words
+            key = (line.line.page, words[0].text)
+            if key in BLANKS and key not in done:  # só a primeira linha do insumo (as de transporte ficam)
+                done.add(key)
+                kept = tuple(w for w in words if not (250 <= w.x0 < 262))
+                line = replace(line, line=pdf_reader.Line(line.line.page, line.line.top, kept))
+            yield line
+
+    monkeypatch.setattr(pdf_analytic, "_lines", lines)
+    return (CASE / "AN-amostra.pdf").read_bytes()
+
+
+def test_blank_quantity_skips_the_composition_by_default(blank_quantities):
+    result = SicroAnalyticPdfParser().parse(blank_quantities, CONTEXT)
+    codes = [c.code for c in result.compositions]
+    assert "0307731" not in codes and "0606437" not in codes
+    messages = [i.message for i in result.issues]
+    assert any("composição 0307731, mão de obra P9821: coluna 'quantidade' vazia" in m for m in messages)
+    assert not any("tentativa" in m for m in messages)
+
+
+def test_blank_quantity_derived_from_the_line_cost(blank_quantities):
+    context = replace(CONTEXT, derive_missing_quantity=True)
+    result = SicroAnalyticPdfParser().parse(blank_quantities, context)
+    by_code = {c.code: c for c in result.compositions}
+
+    first = {i.code: i.quantity for i in by_code["0307731"].inputs}
+    assert first["P9821"] == Decimal("2.00000")  # 37,4904 ÷ 18,7452 (o PDF parte o 18,7452 em duas palavras)
+    assert first["M0786"] == Decimal("0.00750")  # 1,1761 ÷ 156,8100
+    warnings = [i.message for i in result.warnings]
+    assert any(
+        "P9821: quantidade em branco, calculada pelo custo da linha: custo total 37,4904 ÷ custo unitário 18,7452 = 2,00000"
+        in m
+        for m in warnings
+    )
+
+    # Equipamento não é recalculado: a composição continua ignorada, sem tentativa.
+    assert "0606437" not in by_code
+    messages = [i.message for i in result.issues]
+    assert any("equipamento E9740: coluna 'quantidade' vazia" in m and "tentativa" not in m for m in messages)
+
+
+def _row(*values):
+    """Uma linha de material: código, descrição, unidade e os valores (x0, texto) à direita."""
+    words = [pdf_reader.Word("M0798", 24, 46, 100), pdf_reader.Word("Apoio", 50, 66, 100), pdf_reader.Word("dm³", 304, 316, 100)]
+    words += [pdf_reader.Word(text, x0, x0 + 4.2 * len(text), 100) for x0, text in values]
+    line = pdf_analytic._Line(pdf_reader.Line(1, 100, tuple(words)), 5)
+    return pdf_analytic._Row("M0798", line, [line])
+
+
+HEADERS = [
+    pdf_reader.Word(text, x0, x0 + 20, 90)
+    for text, x0 in (("Quantidade", 249), ("Unidade", 297), ("Preço", 383), ("Unitário", 401), ("Custo", 534), ("Unitário", 553))
+]
+
+
+def test_quantity_from_cost_failures():
+    derive = pdf_analytic._quantity_from_cost
+    assert derive(_row((395, "60,2054"), (552, "60,2054")), HEADERS) == (
+        "1,00000",
+        "custo total 60,2054 ÷ custo unitário 60,2054 = 1,00000",
+    )
+    assert derive(_row((395, "0,0000"), (552, "1,0000")), HEADERS) == (None, "custo unitário zero (custo total 1,0000)")
+    assert derive(_row((552, "1,0000")), HEADERS)[1] == "esperados custo unitário e custo total na linha; encontrados: 1,0000"
+    assert derive(_row((395, "1.000,0000"), (552, "0,0001")), HEADERS)[0] is None  # quantidade arredonda para zero
+    assert derive(_row(), [])[1] == "a seção não tem colunas de custo"

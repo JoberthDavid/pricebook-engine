@@ -157,7 +157,7 @@ class SicroAnalyticPdfParser:
         builder = ResultBuilder(str(self.methodology), str(self.type_file), skip_bad_compositions=True)
         for block in _blocks(_lines(content), builder):
             errors_before = len(builder.issues)
-            composition = _composition(block, builder)
+            composition = _composition(block, builder, derive_quantity=context.derive_missing_quantity)
             if composition is not None:
                 builder.compositions.append(composition)
             else:
@@ -218,7 +218,9 @@ def _skip(block: list[_Line], builder: ResultBuilder, errors_before: int) -> Non
 # ----------------------------------------------------------------------
 
 
-def _composition(block: list[_Line], builder: ResultBuilder) -> CompositionRecord | None:
+def _composition(
+    block: list[_Line], builder: ResultBuilder, *, derive_quantity: bool = False
+) -> CompositionRecord | None:
     errors_before = len(builder.issues)
     banner = block[0]
     if len(block) < 3 or not block[1].text.startswith(layout.AN_UNIT_COST) or not _is_composition_line(block[2]):
@@ -245,7 +247,7 @@ def _composition(block: list[_Line], builder: ResultBuilder) -> CompositionRecor
 
     inputs: list[InputRecord] = []
     for section in _sections(block[body:], builder):
-        inputs.extend(_inputs(section, code, builder))
+        inputs.extend(_inputs(section, code, builder, derive_quantity=derive_quantity))
 
     if any(issue.is_error for issue in builder.issues[errors_before:]):
         return None
@@ -396,7 +398,9 @@ def _columns(row: _Row, headers: list[pdf.Word], where: str, builder: ResultBuil
 # ----------------------------------------------------------------------
 
 
-def _inputs(rows: _SectionRows, composition: str, builder: ResultBuilder) -> list[InputRecord]:
+def _inputs(
+    rows: _SectionRows, composition: str, builder: ResultBuilder, *, derive_quantity: bool = False
+) -> list[InputRecord]:
     section = rows.section
     names = {h.text for h in rows.headers}
     records: list[InputRecord] = []
@@ -418,6 +422,21 @@ def _inputs(rows: _SectionRows, composition: str, builder: ResultBuilder) -> lis
                 builder.error(f"{where}: coluna {label!r} vazia", origin=origin, column=label)
             return word
 
+        def quantity(row=row, columns=columns, where=where, origin=origin):
+            word = columns.get("Quantidade")
+            if word is not None or not derive_quantity or section.letter == "A":
+                return value("Quantidade", "quantidade")
+            derived, detail = _quantity_from_cost(row, rows.headers)
+            if derived is None:
+                builder.error(
+                    f"{where}: {QUANTITY_EMPTY}; tentativa de calcular pelo custo da linha falhou: {detail}",
+                    origin=origin,
+                    column="quantidade",
+                )
+                return None
+            builder.warning(f"{where}: quantidade em branco, calculada pelo custo da linha: {detail}", origin=origin)
+            return derived
+
         make = _Factory(where, origin, builder, description)
         letter = section.letter
         if letter == "A":
@@ -425,21 +444,86 @@ def _inputs(rows: _SectionRows, composition: str, builder: ResultBuilder) -> lis
                                 use=value("Operativa", "utilização operativa"))  # fmt: skip
         elif letter in "BCD":
             kind = {"B": MAODEOBRA, "C": MATERIAL, "D": AUXILIAR}[letter]
-            records += make.one(kind, code, value("Quantidade", "quantidade"), value("Unidade", "unidade"))
+            records += make.one(kind, code, quantity(), value("Unidade", "unidade"))
         elif letter == "E":
             transport = value("Código", "código do transporte")
-            records += make.one(TEMPO_FIXO, transport, value("Quantidade", "quantidade"), value("Unidade", "unidade"),
+            records += make.one(TEMPO_FIXO, transport, quantity(), value("Unidade", "unidade"),
                                 proprietary=code)  # fmt: skip
         elif "Ferrovia" in names:
             records += make.one(FERROVIARIO, value("Ferrovia", "código do transporte ferroviário"),
-                                value("Quantidade", "quantidade"), value("Unidade", "unidade"), proprietary=code)  # fmt: skip
+                                quantity(), value("Unidade", "unidade"), proprietary=code)  # fmt: skip
         else:
-            quantity, unit = value("Quantidade", "quantidade"), value("Unidade", "unidade")
+            moment, unit = quantity(), value("Unidade", "unidade")
             transports = [(kind, value(header, f"código do transporte {header}")) for kind, header in _ROAD]
             if all(transport is not None for _, transport in transports):
                 for kind, transport in transports:
-                    records += make.one(kind, transport, quantity, unit, proprietary=code)
+                    records += make.one(kind, transport, moment, unit, proprietary=code)
     return records
+
+
+# ----------------------------------------------------------------------
+# Quantidade em branco: custo total ÷ custo unitário da linha
+# ----------------------------------------------------------------------
+
+QUANTITY_EMPTY = "coluna 'quantidade' vazia"
+QUANTITY_PLACES = Decimal("0.00001")  # as quantidades do SICRO têm 5 casas
+COST_ROUNDING = Decimal("0.00005")  # metade da última casa dos custos impressos (4 casas)
+_NUMBER = re.compile(r"\d{1,3}(?:\.\d{3})+,\d+|\d+,\d+|\d+")
+MERGE_GAP = 1.5  # o PDF parte números em palavras coladas ("1" "8,7452" = 18,7452)
+
+
+def _merged_numbers(words: list[pdf.Word]) -> list[tuple[float, str]]:
+    """Palavras de uma linha, coladas quando quase encostam: [(x0, texto)]."""
+    merged: list[list] = []
+    for word in sorted(words, key=lambda w: w.x0):
+        if merged and word.x0 - merged[-1][2] <= MERGE_GAP:
+            merged[-1][1] += word.text
+            merged[-1][2] = word.x1
+        else:
+            merged.append([word.x0, word.text, word.x1])
+    return [(x0, text) for x0, text, _ in merged]
+
+
+def _brazilian(text: str) -> Decimal | None:
+    if not _NUMBER.fullmatch(text):
+        return None
+    return Decimal(text.replace(".", "").replace(",", "."))
+
+
+def _quantity_from_cost(row: _Row, headers: list[pdf.Word]) -> tuple[str | None, str]:
+    """
+    A quantidade de uma linha sem ela, pelos custos impressos na mesma
+    linha: custo total ÷ custo unitário (ou horário), com 5 casas, desde
+    que ela reproduza o custo total. Devolve (quantidade no formato do PDF
+    ou None, explicação).
+    """
+    cost_titles = [h for h in headers if h.text in ("Custo", "Preço")]
+    if not cost_titles:
+        return None, "a seção não tem colunas de custo"
+    start = min(h.x0 for h in cost_titles) - 25
+    code_word = row.first.words[0]
+    numbers: list[tuple[float, str]] = []
+    for part in row.parts:
+        words = [w for w in part.words if w is not code_word and w.x0 >= start]
+        numbers += [(x0, text) for x0, text in _merged_numbers(words) if _brazilian(text) is not None]
+    numbers.sort()
+    if len(numbers) != 2:
+        found = ", ".join(text for _, text in numbers) or "nenhum"
+        return None, f"esperados custo unitário e custo total na linha; encontrados: {found}"
+    (_, unit_text), (_, total_text) = numbers
+    unit_cost, total = _brazilian(unit_text), _brazilian(total_text)
+    if unit_cost == 0:
+        return None, f"custo unitário zero (custo total {total_text})"
+    quantity = (total / unit_cost).quantize(QUANTITY_PLACES)
+    if quantity <= 0:
+        return None, f"quantidade calculada {quantity} (custo total {total_text} ÷ custo unitário {unit_text})"
+    tolerance = COST_ROUNDING + unit_cost * QUANTITY_PLACES / 2
+    if abs(quantity * unit_cost - total) > tolerance:
+        return None, (
+            f"{quantity} × custo unitário {unit_text} não reproduz o custo total {total_text}"
+        )
+    text = f"{quantity:.5f}".replace(".", ",")
+    return text, f"custo total {total_text} ÷ custo unitário {unit_text} = {text}"
 
 
 def _seven_digits(code: str, section: _Section, origin: SourceRef, builder: ResultBuilder) -> str:

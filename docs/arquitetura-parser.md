@@ -849,3 +849,12 @@ Apagar o registro da fonte apaga o `File` (`core.files.delete_with`), para que o
 Todo arquivo entra por **Arquivos › Enviar arquivos** (core). O core não conhece as fontes: cada app registra uma `core.uploads.Source` no `ready()` (o SICRO em `ingestion.sources`, os índices e a ANP nos seus `jobs`), com `receive` (grava no core, confere e põe na fila), `status` (situação do processamento de um `File`, mostrada na lista de Arquivos) e `reprocess`. O core abre os zips antes de entregar à fonte.
 
 No SICRO, a UF e o mês vêm do conteúdo, e o envio é tudo ou nada: com qualquer problema, nenhum arquivo é gravado. As telas antigas (Enviar data-base, cadastro de um arquivo de origem, Enviar índices, Enviar planilhas ANP) saíram; as listas de publicações dos índices e da ANP saíram do índice do admin e continuam acessíveis pelos links da lista de Arquivos.
+
+## 23. Quantidade em branco no analítico em PDF
+
+Algumas linhas de insumo do analítico publicado vêm sem a coluna Quantidade, mas com o custo unitário e o custo total. Por padrão a linha é um erro e a composição é ignorada (`composição X ignorada: composição X, <seção> <insumo>: coluna 'quantidade' vazia`).
+
+Com `ParseContext.derive_missing_quantity` (gravado em `IngestionRun.derive_missing_quantity`), o parser calcula a quantidade como custo total ÷ custo unitário da linha, com 5 casas, nas seções B a F; a seção A (equipamentos) nunca é calculada, porque a quantidade do equipamento se divide em horas produtivas e improdutivas que o custo da linha não separa. A conta só é aceita se a linha tiver exatamente dois números nas colunas de custo (o pdfplumber às vezes parte um número em palavras vizinhas, que são reunidas quando a distância é de até 1,5 pt), o custo unitário não for zero, a quantidade for positiva e quantidade × custo unitário reproduzir o custo total dentro do arredondamento de 4 casas. Deu certo: aviso `quantidade em branco, calculada pelo custo da linha: custo total T ÷ custo unitário U = Q`. Não deu: o erro mantém `coluna 'quantidade' vazia` e acrescenta `; tentativa de calcular pelo custo da linha falhou: <motivo>`, e a composição continua ignorada.
+
+`ingestion.quantities` acha as candidatas no último processamento terminado (fora as de equipamento e as já tentadas), e a ação do admin de Arquivos de origem põe o analítico na fila com a opção ligada.
+

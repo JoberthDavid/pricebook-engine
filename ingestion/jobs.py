@@ -60,14 +60,19 @@ STALE_AFTER = timedelta(hours=2)
 # ----------------------------------------------------------------------
 
 
-def enqueue_file(source_file: SourceFile) -> IngestionRun | None:
+def enqueue_file(source_file: SourceFile, *, derive_missing_quantity: bool = False) -> IngestionRun | None:
     """
     Coloca o arquivo na fila. Devolve None se ele já está na fila ou em
     andamento (pedir duas vezes não processa duas vezes).
+    `derive_missing_quantity`: ver ingestion.quantities.
     """
     if IngestionRun.objects.filter(source_file=source_file, outcome__in=IngestionRun.ACTIVE).exists():
         return None
-    run = IngestionRun.objects.create(source_file=source_file, outcome=IngestionRun.NA_FILA)
+    run = IngestionRun.objects.create(
+        source_file=source_file,
+        outcome=IngestionRun.NA_FILA,
+        derive_missing_quantity=derive_missing_quantity,
+    )
     # Depois do commit: o worker não pode procurar uma linha que ainda não existe para ele.
     transaction.on_commit(workers.notify)
     return run

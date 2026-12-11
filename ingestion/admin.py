@@ -27,7 +27,7 @@ from django.utils.translation import ngettext
 
 from core import admin_extensions
 from sicro.models import Composition, GenericItem, MonetaryValue, SourceFile
-from ingestion import jobs
+from ingestion import jobs, quantities
 from ingestion.models import IngestionIssue, IngestionRun
 
 WORKER_HINT = "O processamento é feito pelo worker (python manage.py run_worker); acompanhe em Processamentos."
@@ -66,7 +66,7 @@ class SourceFileAdmin(admin_extensions.ExtensibleAdmin):
     inlines = [IngestionRunInline]
     order_by = 'data_base'
     date_hierarchy = 'data_base'
-    actions = ['process_data_bases', 'process_file',]
+    actions = ['process_data_bases', 'process_file', 'retry_missing_quantities']
     change_list_template = "admin/sicro/sourcefile/change_list.html"
 
     def has_add_permission(self, request):
@@ -95,6 +95,48 @@ class SourceFileAdmin(admin_extensions.ExtensibleAdmin):
         if already:
             text += f" {already} já estava(m) na fila ou em andamento."
         self.message_user(request, f"{text} {WORKER_HINT}", messages.INFO)
+
+    @admin.action(description='Recalcular composições ignoradas por quantidade em branco (custo total ÷ custo unitário)')
+    def retry_missing_quantities(self, request: HttpRequest, queryset: QuerySet) -> None:
+        """
+        Analítico em PDF: põe na fila de novo, com a quantidade em branco
+        (fora equipamentos) calculada pelo custo da linha. Ver ingestion.quantities.
+        """
+        for source_file in queryset:
+            problem = quantities.eligible(source_file)
+            if problem:
+                self.message_user(request, f"{source_file}: {problem}.", messages.WARNING)
+                continue
+            found = quantities.candidates(source_file)
+            if not found.compositions:
+                extra = ""
+                if found.equipment_only:
+                    extra = (
+                        f" ({len(found.equipment_only)} composição(ões) ignorada(s) por quantidade em branco "
+                        "de equipamento, que não é recalculada)"
+                    )
+                self.message_user(
+                    request,
+                    f"{source_file}: nenhuma composição ignorada por quantidade em branco fora de equipamentos "
+                    f"no último processamento{extra}.",
+                    messages.INFO,
+                )
+                continue
+            run = quantities.retry(source_file)
+            if run is None:
+                self.message_user(request, f"{source_file}: já está na fila ou em andamento.", messages.WARNING)
+                continue
+            codes = ", ".join(sorted(found.compositions)[:15])
+            more = "…" if len(found.compositions) > 15 else ""
+            self.message_user(
+                request,
+                (
+                    f"{source_file}: {len(found.compositions)} composição(ões) ({found.lines} linha(s)) com quantidade "
+                    f"em branco: {codes}{more}. Arquivo na fila para recalcular pelo custo da linha; o resultado "
+                    f"(gravadas ou ainda ignoradas, com o motivo) fica em Processamentos. {WORKER_HINT}"
+                ),
+                messages.INFO,
+            )
 
     @admin.action(description='Processar data-base (sintéticos antes do analítico)')
     def process_data_bases(self, request: HttpRequest, queryset: QuerySet) -> None:
@@ -173,7 +215,7 @@ class IngestionRunAdmin(ReadOnlyAdmin):
     """Fila e histórico: um registro por pedido de processamento de um arquivo."""
 
     list_display = ['source_file', 'queued_at', 'started_at', 'finished_at', 'outcome', 'compositions', 'skipped_compositions', 'errors', 'warnings', 'problemas']
-    list_filter = ['outcome', 'source_file__data_base', 'source_file__uf', 'source_file__type_file']
+    list_filter = ['outcome', 'derive_missing_quantity', 'source_file__data_base', 'source_file__uf', 'source_file__type_file']
     search_fields = ['summary']
     list_select_related = ['source_file']
     actions = ['cancel_queued']

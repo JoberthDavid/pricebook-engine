@@ -24,6 +24,9 @@ class ParseContext:
     type_system: str  # ON / DS / NA
     data_base: date
     sheet_name: str | None = None  # None: a primeira planilha
+    # Analítico em PDF: linha de insumo sem quantidade (fora equipamentos)
+    # tem a quantidade calculada pelo custo total ÷ custo unitário da linha.
+    derive_missing_quantity: bool = False
 
 
 @runtime_checkable

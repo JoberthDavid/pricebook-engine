@@ -66,7 +66,7 @@ class IngestReport:
         return f"{self.source_file}: {counts}, {len(self.warnings)} aviso(s)"
 
 
-def parse(content: bytes, source_file: SourceFile) -> ParseResult:
+def parse(content: bytes, source_file: SourceFile, *, derive_missing_quantity: bool = False) -> ParseResult:
     file_format = formats.detect(content)
     if file_format is None:
         raise IngestionRefused(
@@ -79,6 +79,7 @@ def parse(content: bytes, source_file: SourceFile) -> ParseResult:
         uf=source_file.uf,
         type_system=source_file.type_system,
         data_base=source_file.data_base,
+        derive_missing_quantity=derive_missing_quantity,
     )
     return parser.parse(content, context)
 
@@ -150,7 +151,8 @@ def process(content: bytes, source_file: SourceFile, run: IngestionRun | None = 
     """
     run = history.start(source_file, run)
     try:
-        report = ingest(parse(content, source_file), source_file)
+        derive = bool(run.derive_missing_quantity)
+        report = ingest(parse(content, source_file, derive_missing_quantity=derive), source_file)
     except IngestionRefused as refused:
         logger.error("%s", refused)
         for issue in refused.issues[:LOGGED_ISSUES]:

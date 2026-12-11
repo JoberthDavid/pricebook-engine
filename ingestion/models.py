@@ -75,6 +75,14 @@ class IngestionRun(models.Model):
     skipped_compositions = models.IntegerField(verbose_name='Composições ignoradas', default=0)
     errors = models.IntegerField(verbose_name='Erros', default=0)
     warnings = models.IntegerField(verbose_name='Avisos', default=0)
+    derive_missing_quantity = models.BooleanField(
+        verbose_name='Quantidade em branco pelo custo da linha',
+        default=False,
+        help_text=(
+            'Analítico em PDF: a linha de insumo sem quantidade (fora equipamentos) tem a quantidade '
+            'calculada por custo total ÷ custo unitário da linha.'
+        ),
+        )
 
     class Meta:
         verbose_name = 'Processamento'
