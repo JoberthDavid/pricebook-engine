@@ -19,12 +19,12 @@ logger = logging.getLogger(__name__)
 SUBJECT_PREFIXES = ("user:", "service:")
 
 
-def _reason(exc: InvalidTokenError) -> str:
+def _reason(exc: InvalidTokenError, audience: str | None = None) -> str:
     """O motivo da recusa, em texto, para a resposta e o log (sem o token)."""
     if isinstance(exc, jwt.ExpiredSignatureError):
         return "expirado"
     if isinstance(exc, jwt.InvalidAudienceError):
-        return f"audience diferente de {settings.MANIFOLD_JWT_AUDIENCE!r}"
+        return f"audience diferente de {(audience or settings.MANIFOLD_JWT_AUDIENCE)!r}"
     if isinstance(exc, jwt.InvalidIssuerError):
         return f"issuer diferente de {settings.MANIFOLD_JWT_ISSUER!r}"
     if isinstance(exc, jwt.InvalidSignatureError):
@@ -36,8 +36,43 @@ def _reason(exc: InvalidTokenError) -> str:
     return str(exc) or exc.__class__.__name__
 
 
+REQUIRED_CLAIMS = ["iss", "sub", "aud", "scope", "iat", "exp", "jti"]
+
+
+def decode(token: str, audience: str | None = None) -> dict:
+    """
+    Confere um JWT do Manifold (EdDSA, chave do JWKS, issuer, audience,
+    validade e claims obrigatórias) e devolve as claims. A audience
+    padrão é a da API (MANIFOLD_JWT_AUDIENCE); o login integrado do
+    admin usa a sua (MANIFOLD_ADMIN_AUDIENCE). Erros: InvalidTokenError
+    e JWKSUnavailableError.
+    """
+    header = jwt.get_unverified_header(token)
+    if header.get("alg") != "EdDSA":
+        raise InvalidTokenError("Algoritmo JWT não permitido.")
+    kid = header.get("kid")
+    if not isinstance(kid, str) or not kid:
+        raise InvalidTokenError("O token JWT não possui kid válido.")
+    try:
+        jwk = jwks_client.get_key(kid)
+    except KeyError as exc:
+        raise InvalidTokenError("Chave de assinatura desconhecida.") from exc
+    try:
+        public_key = jwt.PyJWK.from_dict(jwk).key
+    except PyJWTError as exc:
+        raise InvalidTokenError("Chave pública JWKS inválida.") from exc
+    return jwt.decode(
+        token,
+        key=public_key,
+        algorithms=["EdDSA"],
+        audience=audience or settings.MANIFOLD_JWT_AUDIENCE,
+        issuer=settings.MANIFOLD_JWT_ISSUER,
+        options={"require": REQUIRED_CLAIMS},
+    )
+
+
 class ManifoldJWTAuthentication(BaseAuthentication):
-    REQUIRED_CLAIMS = ["iss", "sub", "aud", "scope", "iat", "exp", "jti"]
+    REQUIRED_CLAIMS = REQUIRED_CLAIMS
 
     def authenticate(self, request):
         authorization = get_authorization_header(request).split()
@@ -73,28 +108,11 @@ class ManifoldJWTAuthentication(BaseAuthentication):
         return principal, payload
 
     def _decode_token(self, token):
-        header = jwt.get_unverified_header(token)
-        if header.get("alg") != "EdDSA":
-            raise InvalidTokenError("Algoritmo JWT não permitido.")
-        kid = header.get("kid")
-        if not isinstance(kid, str) or not kid:
-            raise InvalidTokenError("O token JWT não possui kid válido.")
-        try:
-            jwk = jwks_client.get_key(kid)
-        except KeyError as exc:
-            raise InvalidTokenError("Chave de assinatura desconhecida.") from exc
-        try:
-            public_key = jwt.PyJWK.from_dict(jwk).key
-        except PyJWTError as exc:
-            raise InvalidTokenError("Chave pública JWKS inválida.") from exc
-        return jwt.decode(
-            token,
-            key=public_key,
-            algorithms=["EdDSA"],
-            audience=settings.MANIFOLD_JWT_AUDIENCE,
-            issuer=settings.MANIFOLD_JWT_ISSUER,
-            options={"require": self.REQUIRED_CLAIMS},
-        )
+        return decode(token)
 
     def authenticate_header(self, request):
         return "Bearer"
+
+
+# O motivo de uma recusa, em texto (também usado pelo login integrado).
+reason = _reason
