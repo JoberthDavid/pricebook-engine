@@ -24,8 +24,10 @@ class CompositionCodeFilterSet(django_filters.FilterSet):
         lookup_expr="in",
     )
 
+    # A data-base do próprio insumo: a composição pode estar ligada a
+    # vários analíticos, cada um com os seus insumos.
     data_base = django_filters.DateFilter(
-        field_name="composition__source_files__data_base",
+        field_name="source_files__data_base",
         lookup_expr="exact",
     )
 

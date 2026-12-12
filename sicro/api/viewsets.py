@@ -1,4 +1,5 @@
 
+from django.db.models import Prefetch
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters
 from rest_framework.permissions import BasePermission, SAFE_METHODS
@@ -196,16 +197,26 @@ class CompositionViewSet(ModelViewSet):
     ordering = ['composition_group',]
     filterset_class = CompositionFilter
 
+    # Insumos aninhados na resposta: (relação, model, campos relacionados).
+    NESTED_INPUTS = (
+        ("equipments", EquipmentItem, ("generic_item", "generic_description", "unit")),
+        ("workmen", WorkmanItem, ("generic_item", "generic_description", "unit")),
+        ("materials", MaterialItem, ("generic_item", "generic_description", "unit")),
+        ("activities", AuxiliaryActivityItem, ("generic_item", "generic_description", "unit")),
+        ("transports", TransportItem, ("generic_item", "generic_description", "unit", "proprietary_item")),
+    )
+
     def get_queryset(self):
-        data_base = self.request.GET.get(
-            "source_files__data_base"
-        )
+        # O filtro data_base é do CompositionFilter; source_files__data_base
+        # é o nome antigo, tratado aqui. Os dois limitam os insumos aninhados.
+        legacy_data_base = self.request.GET.get("source_files__data_base")
+        data_base = self.request.GET.get("data_base") or legacy_data_base
 
         queryset = Composition.objects.all()
 
-        if data_base:
+        if legacy_data_base:
             queryset = queryset.filter(
-                source_files__data_base=data_base
+                source_files__data_base=legacy_data_base
             )
 
         return (
@@ -217,21 +228,23 @@ class CompositionViewSet(ModelViewSet):
             )
             .prefetch_related(
                 "source_files",
-                "equipments__generic_item",
-                "equipments__generic_description",
-                "equipments__unit",
-                "workmen__generic_item",
-                "workmen__generic_description",
-                "workmen__unit",
-                "materials__generic_item",
-                "materials__generic_description",
-                "materials__unit",
-                "activities__generic_item",
-                "activities__generic_description",
-                "activities__unit",
-                "transports__generic_item",
-                "transports__generic_description",
-                "transports__unit",
-                "transports__proprietary_item",
+                *(
+                    self._nested_inputs(relation, model, related, data_base)
+                    for relation, model, related in self.NESTED_INPUTS
+                ),
             )
         )
+
+    @staticmethod
+    def _nested_inputs(relation, model, related, data_base):
+        """
+        Insumos da composição. Com data-base, só os do analítico dela: a
+        mesma composição pode estar em vários meses, cada um com os seus
+        insumos.
+        """
+        inputs = model.objects.select_related(*related)
+
+        if data_base:
+            inputs = inputs.filter(source_files__data_base=data_base)
+
+        return Prefetch(relation, queryset=inputs)

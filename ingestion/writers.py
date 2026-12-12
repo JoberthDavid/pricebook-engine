@@ -22,8 +22,7 @@ e, no máximo, uma consulta, em vez de uma consulta por linha.
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-from django.db.models import Prefetch
+from decimal import Decimal
 
 from sicro.models import (
     AuxiliaryActivityItem,
@@ -138,13 +137,18 @@ def write_synthetic(result: ParseResult, source_file: SourceFile) -> SyntheticCo
 #
 # 1. composições: item do SI da data-base, descrição da data-base pelo
 #    texto, unidade pelo nome; bulk_create com ignore_conflicts;
-# 2. todas as composições da data-base passam a ser ligadas ao arquivo;
-# 3. a composição de cada código é a última ligada ao arquivo;
-# 4. cada insumo recebe o item e a (última) descrição do item na
+# 2. a composição de cada código é a do cabeçalho deste arquivo (chave
+#    única: item, unidade, FIC, produção e grupo), e só ela é ligada ao
+#    arquivo;
+# 3. cada insumo recebe o item e a (última) descrição do item na
 #    data-base; equipamentos sempre com a unidade "h";
-# 5. bulk_create por tipo de insumo, com ignore_conflicts;
-# 6. todos os insumos das composições ligadas ao arquivo passam a ser
-#    ligados ao arquivo.
+# 4. bulk_create por tipo de insumo, com ignore_conflicts;
+# 5. só os insumos que estão neste arquivo são ligados a ele.
+#
+# Composição e insumo iguais em dois meses são um registro só, ligado aos
+# dois arquivos; o que muda de um mês para o outro vira outro registro.
+# Assim a estrutura de uma data-base é exatamente a dos registros ligados
+# ao analítico dela, sem insumos de outros meses.
 
 
 INPUT_MODELS = {
@@ -245,28 +249,39 @@ def write_analytic(result: ParseResult, source_file: SourceFile, lookups: Analyt
         ignore_conflicts=True,
     )
 
-    # 2. Ligação de todas as composições da data-base com o arquivo
-    linked = Composition.objects.filter(generic_item__source_files__data_base=data_base).values_list(
-        "pk", flat=True
+    # 2. Composição de cada código: a do cabeçalho deste arquivo
+    header_keys = {
+        c.code: (
+            lookups.composition_items[c.code].pk,
+            lookups.units[c.unit].pk,
+            _decimal(c.fic),
+            _decimal(c.production),
+            c.group,
+        )
+        for c in result.compositions
+    }
+    candidates = Composition.objects.filter(
+        generic_item__in={key[0] for key in header_keys.values()}
     )
+    by_key = {
+        (
+            composition.generic_item_id,
+            composition.unit_id,
+            _decimal(composition.fic),
+            _decimal(composition.production),
+            composition.composition_group,
+        ): composition
+        for composition in candidates
+    }
+    by_code = {code: by_key[key] for code, key in header_keys.items()}
+
     through = Composition.source_files.through
     through.objects.bulk_create(
-        [through(composition_id=pk, sourcefile_id=source_file.pk) for pk in set(linked)],
+        [through(composition_id=c.pk, sourcefile_id=source_file.pk) for c in set(by_code.values())],
         ignore_conflicts=True,
     )
 
-    # 3. Composição de cada código: a última ligada ao arquivo
-    by_code = {}
-    prefetch = Prefetch(
-        "compositions",
-        queryset=Composition.objects.filter(source_files=source_file.pk).order_by("pk"),
-        to_attr="compositions_list",
-    )
-    for item in GenericItem.objects.prefetch_related(prefetch):
-        for composition in item.compositions_list:
-            by_code[item.code] = composition
-
-    # 4 e 5. Insumos, por tipo, na ordem do arquivo
+    # 3 e 4. Insumos, por tipo, na ordem do arquivo
     buckets: dict[str, list] = {EQUIPAMENTO: [], MAODEOBRA: [], MATERIAL: [], AUXILIAR: [], "TRANSPORT": []}
     for c in result.compositions:
         composition = by_code[c.code]
@@ -292,11 +307,18 @@ def write_analytic(result: ParseResult, source_file: SourceFile, lookups: Analyt
     for kind, model in models_in_order:
         model.objects.bulk_create(buckets[kind], ignore_conflicts=True)
 
-    # 6. Ligação dos insumos das composições ligadas ao arquivo
-    for _, model in models_in_order:
+    # 5. Ligação ao arquivo só dos insumos que estão nele
+    composition_pks = {c.pk for c in by_code.values()}
+    for kind, model in models_in_order:
+        fields = _input_key_fields(model)
+        wanted = {_input_key(fields, [getattr(obj, field) for field in fields]) for obj in buckets[kind]}
+        pks = [
+            pk
+            for pk, *values in model.objects.filter(composition__in=composition_pks).values_list("pk", *fields)
+            if _input_key(fields, values) in wanted
+        ]
         input_through = model.source_files.through
         field_name = f"{model._meta.model_name}_id"
-        pks = model.objects.filter(composition__source_files=source_file).values_list("pk", flat=True)
         input_through.objects.bulk_create(
             [input_through(**{field_name: pk, "sourcefile_id": source_file.pk}) for pk in set(pks)],
             ignore_conflicts=True,
@@ -307,3 +329,33 @@ def write_analytic(result: ParseResult, source_file: SourceFile, lookups: Analyt
         inputs={kind: len(bucket) for kind, bucket in buckets.items()},
     )
 
+
+def _input_key_fields(model) -> tuple[str, ...]:
+    """Campos da chave única do insumo (ver UniqueConstraint de cada model)."""
+    fields = ("composition_id", "generic_item_id", "input_quantity")
+    if model is EquipmentItem:
+        return fields + ("input_use",)
+    if model is TransportItem:
+        return fields + ("proprietary_item_id",)
+    return fields
+
+
+_PLACES = Decimal("0.00001")
+
+
+def _decimal(value) -> Decimal | None:
+    """Valor como fica gravado: DecimalField com 5 casas."""
+    if value is None:
+        return None
+    return Decimal(str(value)).quantize(_PLACES)
+
+
+_DECIMAL_KEY_FIELDS = {"input_quantity", "input_use"}
+
+
+def _input_key(fields, values) -> tuple:
+    """Chave comparável: quantidade e utilização com 5 casas, como no banco."""
+    return tuple(
+        _decimal(value) if field in _DECIMAL_KEY_FIELDS else value
+        for field, value in zip(fields, values)
+    )
