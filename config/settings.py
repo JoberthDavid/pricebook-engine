@@ -45,6 +45,10 @@ if not DEBUG:
 
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 
+    # Pré-carregar o HSTS no navegador é um compromisso à parte, fora do
+    # Django (hstspreload.org): não é exigido aqui.
+    SILENCED_SYSTEM_CHECKS = ['security.W021']
+
 
 ALLOWED_HOSTS = [
     host.strip()

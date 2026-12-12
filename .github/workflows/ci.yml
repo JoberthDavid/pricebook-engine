@@ -65,6 +65,15 @@ jobs:
             requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       - run: python manage.py check
+      # Como em produção (DEBUG=False): falha se faltar algo de segurança
+      # (HTTPS, cookies, HSTS).
+      - name: Conferir os settings de produção
+        env:
+          DEBUG: "False"
+          ALLOWED_HOSTS: pricebook.example.com
+        run: |
+          export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')"
+          python manage.py check --deploy --fail-level WARNING
       - name: Verificar migrations pendentes
         run: python manage.py makemigrations --check --dry-run
       - run: pytest
