@@ -4,7 +4,7 @@ Leitura dos índices de reajustamento.
     GET /indices-reajustamento/              séries (filtros: name, base_date, active)
     GET /indices-reajustamento/<id>/         uma série
     GET /indices-reajustamento-valores/      valores (filtros: index, name, base_date,
-                                             month, month_after, month_before)
+                                             month, month__in, month_after, month_before)
     GET /indices-reajustamento-revisoes/     valores que um PDF posterior mudou (filtros:
                                              index, name, month, month_after, month_before)
     GET /indices-reajustamento-publicacoes/  PDFs recebidos: situação, meses, contagens,
@@ -68,10 +68,13 @@ class AdjustmentIndexValueFilter(django_filters.FilterSet):
     base_date = django_filters.DateFilter(field_name="index__base_date")
     month_after = django_filters.DateFilter(field_name="month", lookup_expr="gte")
     month_before = django_filters.DateFilter(field_name="month", lookup_expr="lte")
+    # Meses avulsos, separados por vírgula: o reajuste de uma cotação usa o
+    # mês da cotação e o da data-base.
+    month__in = django_filters.BaseInFilter(field_name="month", lookup_expr="in")
 
     class Meta:
         model = AdjustmentIndexValue
-        fields = ["index", "name", "base_date", "month", "month_after", "month_before"]
+        fields = ["index", "name", "base_date", "month", "month__in", "month_after", "month_before"]
 
 
 class AdjustmentIndexValueViewSet(viewsets.ReadOnlyModelViewSet):

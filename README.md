@@ -118,7 +118,7 @@ Os PDFs do DNIT são enviados em **Arquivos › Enviar arquivos** (fonte: índic
 Leitura:
 
 - `GET /indices-reajustamento/`: séries (filtros `name`, `base_date`, `active`);
-- `GET /indices-reajustamento-valores/`: valores (filtros `index`, `name`, `base_date`, `month`, `month_after`, `month_before`; meses como `2025-03-01`);
+- `GET /indices-reajustamento-valores/`: valores (filtros `index`, `name`, `base_date`, `month`, `month__in`, `month_after`, `month_before`; meses como `2025-03-01`);
 - `GET /indices-reajustamento-revisoes/`: valores que um PDF posterior mudou;
 - `GET /indices-reajustamento-publicacoes/`: os PDFs recebidos, com o arquivo, a situação, os meses, as contagens, o resumo e os problemas (filtro `status`).
 

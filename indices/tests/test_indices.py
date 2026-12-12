@@ -245,6 +245,13 @@ def test_api(client):
     values = values["results"] if isinstance(values, dict) else values
     assert [v["month"] for v in values] == ["2025-03-01", "2025-04-01", "2025-05-01"]
 
+    picked = client.get(
+        "/indices-reajustamento-valores/",
+        {"index": rows[0]["id"], "month__in": "2025-01-01,2025-12-01,2030-01-01"},
+    ).json()
+    picked = picked["results"] if isinstance(picked, dict) else picked
+    assert [v["month"] for v in picked] == ["2025-01-01", "2025-12-01"]
+
 
 @pytest.mark.django_db
 def test_publications_leave_the_admin_index_and_files_show_the_status(admin_client):
