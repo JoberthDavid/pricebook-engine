@@ -382,6 +382,11 @@ class MonetaryValueFilter(django_filters.FilterSet):
         lookup_expr="startswith",
     )
 
+    # Busca da tela de materiais: código (prefixo) ou descrição (trecho).
+    search = django_filters.CharFilter(
+        method="filter_search",
+    )
+
     class Meta:
         model = MonetaryValue
         fields = [
@@ -408,7 +413,19 @@ class MonetaryValueFilter(django_filters.FilterSet):
             "unit__exact",
             "unit__in",
             "unit__startswith",
+            "search",
         ]
+
+    def filter_search(self, queryset, name, value):
+        term = value.strip()
+
+        if not term:
+            return queryset
+
+        return queryset.filter(
+            Q(generic_item__code__istartswith=term)
+            | Q(generic_item__descriptions__description__icontains=term)
+        ).distinct()
 
 
 class CompositionFilter(django_filters.FilterSet):

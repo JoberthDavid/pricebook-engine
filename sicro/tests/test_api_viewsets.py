@@ -519,6 +519,56 @@ class ViewSetIntegrationTests(TestCase):
             "M1001",
         )
 
+    def test_monetary_value_returns_item_description(self):
+        response = self.client.get("/valores-monetarios/", {"group": MATERIAL})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["results"][0]["description"], "Cimento Portland")
+
+    def test_monetary_value_search_by_code_or_description(self):
+        for term, expected in (("m10", ["M1001"]), ("portland", ["M1001"]), ("areia", [])):
+            with self.subTest(term=term):
+                response = self.client.get("/valores-monetarios/", {"search": term})
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    [value["generic_item"] for value in response.data["results"]],
+                    expected,
+                )
+
+    def test_monetary_value_description_follows_price_data_base(self):
+        """Com duas descrições para o código, vale a da data-base do preço."""
+        renamed = GenericDescription.objects.create(
+            description="Cimento Portland CP II",
+            group=MATERIAL,
+        )
+        renamed.source_files.add(self.source_2024)
+        renamed.generic_items.add(self.material_item)
+
+        MonetaryValue.objects.create(
+            generic_item=self.material_item,
+            source_file=self.source_2024,
+            unit=self.unit_kg,
+            monetary_value=Decimal("1.5000"),
+            classification=CUSTO,
+            group=MATERIAL,
+            type_system=ONERADO,
+        )
+
+        response = self.client.get("/valores-monetarios/", {"search": "M1001"})
+
+        descriptions = {
+            str(value["source_file"]["data_base"]): value["description"]
+            for value in response.data["results"]
+        }
+        self.assertEqual(
+            descriptions,
+            {
+                str(self.source_2023.data_base): "Cimento Portland",
+                str(self.source_2024.data_base): "Cimento Portland CP II",
+            },
+        )
+
     # =====================================================================
     # COMPOSITIONS
     # =====================================================================

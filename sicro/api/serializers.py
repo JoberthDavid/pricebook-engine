@@ -65,9 +65,44 @@ class MonetaryValueSerializer(serializers.ModelSerializer):
     generic_item = serializers.SlugRelatedField(read_only=True, slug_field='code')
     unit = serializers.SlugRelatedField(read_only=True, slug_field='unit')
 
+    description = serializers.SerializerMethodField()
+
     class Meta:
         model = MonetaryValue
-        fields = ['source_file', 'type_system', 'id', 'generic_item', 'monetary_value', 'unit', 'classification', 'group']
+        fields = ['source_file', 'type_system', 'id', 'generic_item', 'description', 'monetary_value', 'unit',
+                  'classification', 'group']
+
+    def get_description(self, value):
+        """Descrição do item na data-base do preço.
+
+        Um código pode ter descrições diferentes ao longo dos meses (cada
+        texto é uma GenericDescription ligada aos arquivos em que aparece).
+        Usa a da mesma data-base; sem ela, a mais recente conhecida.
+        """
+        item = value.generic_item
+
+        if item is None:
+            return ''
+
+        descriptions = list(item.descriptions.all())
+
+        if not descriptions:
+            return ''
+
+        data_base = value.source_file.data_base if value.source_file else None
+
+        def latest(description):
+            dates = [source.data_base for source in description.source_files.all()]
+            return max(dates) if dates else None
+
+        for description in descriptions:
+            if any(source.data_base == data_base for source in description.source_files.all()):
+                return description.description
+
+        dated = [(latest(description), description) for description in descriptions]
+        dated.sort(key=lambda pair: (pair[0] is not None, pair[0] or 0), reverse=True)
+
+        return dated[0][1].description
 
 
 class EquipmentItemSerializer(serializers.ModelSerializer):

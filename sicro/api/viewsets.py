@@ -174,14 +174,21 @@ class MonetaryValueViewSet(ModelViewSet):
     filterset_class = MonetaryValueFilter
 
     def get_queryset(self):
+        # A descrição de cada valor vem das descrições do item, por data-base.
+        queryset = MonetaryValue.objects.select_related(
+            'source_file', 'generic_item', 'unit',
+        ).prefetch_related(
+            'generic_item__descriptions__source_files',
+        )
+
         data_base = self.request.GET.get('source_files__data_base')
 
         if data_base:
-            return MonetaryValue.objects.filter(
+            return queryset.filter(
                 source_file__data_base=data_base
             )
 
-        return MonetaryValue.objects.all()
+        return queryset
 
 
 class CompositionViewSet(ModelViewSet):
