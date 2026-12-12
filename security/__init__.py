@@ -6,7 +6,7 @@ públicas em /.well-known/jwks.json. Aqui o token é conferido (assinatura,
 issuer, audience, validade e claims obrigatórias) e cada rota exige um
 scope de leitura do seu app:
 
-    sicro:read        /arquivos-base/, /itens/, /composicoes/, /valores-monetarios/, /compositions/...
+    sicro:read        /arquivos-base/, /itens/, /composicoes/, /valores-monetarios/, /massas-unitarias/, /compositions/...
     validations:read  /validacoes-composicoes/
     indices:read      /indices-reajustamento*/
     anp:read          /precos-asfalticos*/

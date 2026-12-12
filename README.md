@@ -111,6 +111,36 @@ A validação é pedida no admin, de três jeitos: o botão **Validar data-base*
 
 Para funcionar, no `.env`: `MANIFOLD_API_BASE_URL` e `MANIFOLD_SERVICE_TOKEN` (a credencial do Service `pricebook-engine` no manifold-api). O cadastro no manifold-api é feito pelo `scripts/configurar_ambiente_local.py` do manifold-api (ver `docs/manifold/README.md`). Em desenvolvimento, o pricebook-engine roda na porta 8003 (`./scripts/dev.sh`), a que o manifold-api usa para os dados do composition-engine.
 
+## Massa por unidade dos materiais
+
+`GET /massas-unitarias/?code__in=M0028,M0191&data_base=2023-07-01`
+devolve a massa (t) por unidade de cada material, tirada dos analíticos
+carregados: na mesma composição, a massa do material na seção "Momento de
+transporte" ÷ a quantidade dele na seção de materiais (areia e brita: 1,5
+t/m³). É calculada na leitura, sem tabela própria, e acompanha a data-base.
+
+- As quantidades do analítico têm 5 casas. Só votam as composições em que o
+  arredondamento muda a razão em no máximo 0,5% (`precise` de
+  `compositions`); o valor é o mais frequente do maior grupo de votos a até
+  1% entre si. `consistent` exige esse grupo com 80% dos votos (`agreeing`).
+  Sem composição precisa (massas minúsculas, como isopor em peças), vem a
+  estimativa soma das massas / soma das quantidades, não consistente.
+- Há um analítico por data-base, válido para todas as UFs. A busca é por
+  material: o que não estiver no analítico da data-base pedida vem do mais
+  recente que o tenha, com `data_base` e `substituted` em cada resultado.
+  Materiais nunca transportados não vêm.
+- Uso: sugerir a conversão de unidades das cotações (eng-app) e, depois, o
+  momento de transporte (caso de uso 10). Scope `sicro:read`.
+
+## O que entra no pricebook
+
+Dados de referência: publicados por fonte oficial (DNIT, ANP), datados ou
+versionados, carregados de arquivos com a origem registrada, iguais para
+todos os orçamentos e só lidos pelos outros serviços (pelo manifold). Dados
+do usuário ou do projeto (cotações, fornecedores, escolhas do orçamento) e
+regras de cálculo do orçamento ficam no budget-engine e no
+composition-engine.
+
 ## Índices de reajustamento
 
 Os PDFs do DNIT são enviados em **Arquivos › Enviar arquivos** (fonte: índices de reajustamento), soltos ou num zip. Cada PDF entra na fila e o worker (`run_worker`) grava os valores mensais em cada série (33 séries cadastradas pela migration, de 1994 a 2026). Um mês já gravado com outro valor é atualizado e a mudança fica em **Revisões de valores**. Um PDF com nome de série desconhecido é recusado e a mensagem lista os nomes: cadastre a grafia na série e use a ação **Reprocessar** em Arquivos.
@@ -153,7 +183,7 @@ A API exige login, como no budget-engine: um JWT EdDSA emitido pelo manifold-api
 
 | Scope | Rotas |
 |---|---|
-| `sicro:read` | `/arquivos-base/`, `/itens/`, `/composicoes/`, `/valores-monetarios/`, `/compositions/...` e as demais do catálogo |
+| `sicro:read` | `/arquivos-base/`, `/itens/`, `/composicoes/`, `/valores-monetarios/`, `/massas-unitarias/`, `/compositions/...` e as demais do catálogo |
 | `validations:read` | `/validacoes-composicoes/` |
 | `indices:read` | `/indices-reajustamento*/` |
 | `anp:read` | `/precos-asfalticos*/` |

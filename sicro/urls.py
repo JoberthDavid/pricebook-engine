@@ -16,6 +16,7 @@ from sicro.api.viewsets import (
     MonetaryValueViewSet,
     CompositionViewSet
 )
+from sicro.api.unit_mass import UnitMassViewSet
 from sicro.api.optimized_viewsets import (
     CompositionActivityViewSet,
     EquipmentCalculationViewSet,
@@ -70,6 +71,12 @@ router.register(
     r'composicoes',
     CompositionViewSet,
     basename='Composition'
+    )
+
+router.register(
+    r'massas-unitarias',
+    UnitMassViewSet,
+    basename='UnitMass'
     )
 
 
