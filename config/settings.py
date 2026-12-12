@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     'validations',
     'indices',
     'anp',
+    'ner',
 ]
 
 MIDDLEWARE = [

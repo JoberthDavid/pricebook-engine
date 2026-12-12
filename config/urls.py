@@ -20,6 +20,7 @@ from rest_framework.routers import DefaultRouter
 
 from anp.urls import router as anp_router
 from indices.urls import router as indices_router
+from ner.urls import router as ner_router
 from sicro.urls import router as sicro_router
 from validations.urls import router as validations_router
 
@@ -27,7 +28,7 @@ from validations.urls import router as validations_router
 # elas são montadas na raiz, num roteador só, para que a página inicial
 # da API (/) liste todas. As URLs não mudam.
 api = DefaultRouter()
-for app_router in (validations_router, indices_router, anp_router, sicro_router):
+for app_router in (validations_router, indices_router, anp_router, ner_router, sicro_router):
     api.registry.extend(app_router.registry)
 
 urlpatterns = [

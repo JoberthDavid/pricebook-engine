@@ -18,6 +18,7 @@ Cada app cuida de um domínio:
 | `validations` | Validação das composições: pedidos na fila (ação no admin, num SI), chamada ao composition-engine pelo manifold-api, comparação com o preço do SI e leitura em `/validacoes-composicoes/` |
 | `indices` | Índices de reajustamento do DNIT: séries, grafias, valores mensais e revisões; fila no worker e leitura em `/indices-reajustamento/` |
 | `anp` | Preços de distribuição de produtos asfálticos da ANP (R$/kg, por UF e por região): produtos, grafias, preços, revisões e a correspondência com os materiais asfálticos do SICRO; fila no worker e leitura em `/precos-asfalticos/` e `/precos-asfalticos-sicro/` |
+| `ner` | Estações pluviométricas da DNIT 182/2018-PRO (NERE e índice de dias de chuva), usadas pelo budget-engine no cálculo do NER; leitura em `/estacoes-pluviometricas/` |
 | `structures` | Estruturas de dados do parser, em Python puro |
 | `parsers` | Núcleo dos parsers: contrato, registro e leitores de planilha |
 | `parsers_sicro` | Parsers e identificação das planilhas do SICRO: os quatro sintéticos e o analítico |
@@ -79,7 +80,7 @@ Em produção (Railway), os processos estão no `Procfile`. O processo `web` apl
 
 ## Migrations
 
-Cada app com models tem as suas migrations versionadas (`core/migrations`, `sicro/migrations`, `ingestion/migrations`, `validations/migrations`, `workers/migrations`, `indices/migrations`, `anp/migrations`). Ao alterar um `models.py`, gere a migration e faça commit dela junto com a mudança:
+Cada app com models tem as suas migrations versionadas (`core/migrations`, `sicro/migrations`, `ingestion/migrations`, `validations/migrations`, `workers/migrations`, `indices/migrations`, `anp/migrations`, `ner/migrations`). Ao alterar um `models.py`, gere a migration e faça commit dela junto com a mudança:
 
 ```bash
 python manage.py makemigrations
@@ -138,6 +139,14 @@ Leitura:
 
 A página inicial da API (`/`) lista as rotas de todos os apps.
 
+
+## Estações pluviométricas do NER
+
+As 82 estações da DNIT 182/2018-PRO (`ner/data/ner_stations_dnit_182_2018.csv`) são cadastradas pela migration. O budget-engine as lê pelo manifold (operação `listar-estacoes-pluviometricas`) para calcular o NER (número de roçadas por ano) de um trecho.
+
+- `GET /estacoes-pluviometricas/`: todas as estações, sem paginação (filtros `code`, `code__in`, `state`, `municipality`, `search`).
+
+Para atualizar o cadastro com outro CSV (mesmas colunas): `python manage.py import_ner_stations caminho.csv` (`--any-count` aceita um número de estações diferente de 82; `--dry-run` só valida).
 ## Acesso à API
 
 A API exige login, como no budget-engine: um JWT EdDSA emitido pelo manifold-api, no cabeçalho `Authorization: Bearer <token>`. O pricebook-engine confere a assinatura pelas chaves públicas do manifold-api (JWKS), o issuer, a audience (`pricebook-engine`), a validade e o subject (`user:<id>` ou `service:<id>`). Cada rota exige o scope de leitura do seu app:
@@ -148,6 +157,7 @@ A API exige login, como no budget-engine: um JWT EdDSA emitido pelo manifold-api
 | `validations:read` | `/validacoes-composicoes/` |
 | `indices:read` | `/indices-reajustamento*/` |
 | `anp:read` | `/precos-asfalticos*/` |
+| `ner:read` | `/estacoes-pluviometricas/` |
 
 Sem token: 401. Token sem o scope da rota: 403. JWKS fora do ar ou não configurado: 503. A página inicial (`/`) aceita qualquer token válido. O admin continua com o login do Django.
 

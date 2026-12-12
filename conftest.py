@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-ALL_SCOPES = ["sicro:read", "validations:read", "indices:read", "anp:read"]
+ALL_SCOPES = ["sicro:read", "validations:read", "indices:read", "anp:read", "ner:read"]
 
 
 @pytest.fixture(autouse=True)
