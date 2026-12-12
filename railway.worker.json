@@ -5,6 +5,7 @@
   },
   "deploy": {
     "startCommand": "python manage.py run_worker",
+    "drainingSeconds": 900,
     "numReplicas": 1,
     "sleepApplication": false,
     "restartPolicyType": "ALWAYS"

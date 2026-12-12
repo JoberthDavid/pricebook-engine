@@ -79,7 +79,7 @@ O worker não recarrega o código sozinho: depois de mudar parsers ou a ingestã
 Em produção (Railway) são dois serviços do mesmo repositório, com o mesmo banco e as mesmas variáveis:
 
 - **web**: `railway.json`. O build roda o `collectstatic`, o pré-deploy aplica as migrations e o servidor é o gunicorn. O Railway só põe o deploy no ar depois que `GET /health/` responde 200 (sem token, consulta o banco).
-- **worker**: `railway.worker.json` (em Settings › Config-as-code do serviço, aponte para `/railway.worker.json`). Roda `python manage.py run_worker`.
+- **worker**: `railway.worker.json` (em Settings › Config-as-code do serviço, aponte para `/railway.worker.json`). Roda `python manage.py run_worker`. Num deploy novo, o worker recebe SIGTERM e termina o arquivo atual antes de sair; o `drainingSeconds` (15 min) é o prazo que o Railway espera antes de matá-lo (o analítico em PDF inteiro leva uns 6 min).
 
 O `Procfile` faz o mesmo para plataformas que o usam. O passo a passo da estrutura toda (os cinco serviços, as variáveis e a ordem) está em `docs/deploy.md` do manifold-api.
 
