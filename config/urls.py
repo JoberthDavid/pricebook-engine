@@ -19,6 +19,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from anp.urls import router as anp_router
+from config.health import health
 from indices.urls import router as indices_router
 from ner.urls import router as ner_router
 from sicro.urls import router as sicro_router
@@ -33,5 +34,6 @@ for app_router in (validations_router, indices_router, anp_router, ner_router, s
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('health/', health, name='health'),
     path('', include(api.urls)),
 ]

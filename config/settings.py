@@ -34,6 +34,9 @@ SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 if not DEBUG:
     SECURE_SSL_REDIRECT = True
 
+    # A verificação de saúde do Railway chega por HTTP, direto no container.
+    SECURE_REDIRECT_EXEMPT = [r'^health/$']
+
     SESSION_COOKIE_SECURE = True
 
     CSRF_COOKIE_SECURE = True
@@ -43,10 +46,13 @@ if not DEBUG:
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 
 
-ALLOWED_HOSTS = config(
-    'ALLOWED_HOSTS',
-    default='localhost,127.0.0.1'
-).split(',')
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in config('ALLOWED_HOSTS', default='localhost,127.0.0.1').split(',')
+    if host.strip()
+]
+# Host usado pela verificação de saúde do Railway antes de pôr um deploy no ar.
+ALLOWED_HOSTS.append('healthcheck.railway.app')
 
 
 # Application definition
@@ -76,7 +82,6 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
-    'config.middleware.RequestDebugMiddleware',
     
     'django.middleware.security.SecurityMiddleware',
 
@@ -96,6 +101,12 @@ MIDDLEWARE = [
 
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
+
+# Log de cada requisição (host, cabeçalhos do proxy e, em erro 500, o
+# começo da resposta). Só para investigar problemas de proxy/HTTPS: em
+# produção expõe detalhes nos logs, por isso fica desligado por padrão.
+if config('REQUEST_DEBUG', default=False, cast=bool):
+    MIDDLEWARE.insert(0, 'config.middleware.RequestDebugMiddleware')
 
 ROOT_URLCONF = 'config.urls'
 
@@ -257,10 +268,11 @@ WORKERS_BACKEND = 'workers.backends.polling.PollingBackend'
 
 
 # Configuração do CORS de front-end
-CORS_ALLOWED_ORIGINS = config(
-    'CORS_ALLOWED_ORIGINS',
-    default='http://localhost:4200'
-).split(',')
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in config('CORS_ALLOWED_ORIGINS', default='http://localhost:4200').split(',')
+    if origin.strip()
+]
 
 
 # CSRF para o domínio Railway
@@ -272,3 +284,20 @@ CSRF_TRUSTED_ORIGINS = [
     ).split(',')
     if origin
 ]
+
+# Logs no stdout (o Railway guarda o que sai no console). Sem isto, em
+# produção (DEBUG=False) o Django não mostra os erros 500 em lugar nenhum.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'simples': {'format': '%(asctime)s %(levelname)s %(name)s: %(message)s'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'simples'},
+    },
+    'root': {'handlers': ['console'], 'level': config('LOG_LEVEL', default='INFO')},
+    'loggers': {
+        'django': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
+    },
+}

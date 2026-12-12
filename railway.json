@@ -2,20 +2,15 @@
   "$schema": "https://railway.com/railway.schema.json",
   "build": {
     "builder": "RAILPACK",
-    "buildEnvironment": "V3",
     "buildCommand": "python manage.py collectstatic --noinput"
   },
   "deploy": {
-    "runtime": "V2",
+    "preDeployCommand": ["python manage.py migrate --noinput"],
+    "startCommand": "gunicorn config.wsgi --timeout 120 --log-file -",
+    "healthcheckPath": "/health/",
+    "healthcheckTimeout": 120,
     "numReplicas": 1,
     "sleepApplication": false,
-    "useLegacyStacker": false,
-    "ipv6EgressEnabled": false,
-    "multiRegionConfig": {
-      "iad": {
-        "numReplicas": 1
-      }
-    },
     "restartPolicyType": "ON_FAILURE",
     "restartPolicyMaxRetries": 10
   }

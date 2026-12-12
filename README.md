@@ -76,7 +76,12 @@ python manage.py run_worker
 
 O worker não recarrega o código sozinho: depois de mudar parsers ou a ingestão, encerre e rode de novo.
 
-Em produção (Railway), os processos estão no `Procfile`. O processo `web` aplica as migrations (`migrate`) antes de subir o servidor.
+Em produção (Railway) são dois serviços do mesmo repositório, com o mesmo banco e as mesmas variáveis:
+
+- **web**: `railway.json`. O build roda o `collectstatic`, o pré-deploy aplica as migrations e o servidor é o gunicorn. O Railway só põe o deploy no ar depois que `GET /health/` responde 200 (sem token, consulta o banco).
+- **worker**: `railway.worker.json` (em Settings › Config-as-code do serviço, aponte para `/railway.worker.json`). Roda `python manage.py run_worker`.
+
+O `Procfile` faz o mesmo para plataformas que o usam. O passo a passo da estrutura toda (os cinco serviços, as variáveis e a ordem) está em `docs/deploy.md` do manifold-api.
 
 ## Migrations
 
