@@ -38,6 +38,21 @@ HALF_STEP = Decimal("0.000005")
 PRECISION = Decimal("0.005")
 
 
+VIAS = ("LN", "RP", "PV", "FO")
+
+
+@dataclass(frozen=True)
+class TransportOption:
+    """Composição de transporte usada para o material num tipo de via."""
+
+    via: str
+    code: str
+    description: str
+    unit: str
+    # Composições do analítico que transportam o material por ela.
+    compositions: int
+
+
 @dataclass(frozen=True)
 class UnitMass:
     code: str
@@ -50,6 +65,9 @@ class UnitMass:
     # Data-base do analítico de onde veio (preenchida por lookup).
     data_base: date | None = None
     substituted: bool = False
+    # Composição de transporte mais usada em cada tipo de via (LN, RP, PV,
+    # FO): é o que leva o material até a obra (cotação posta na obra).
+    transports: tuple[TransportOption, ...] = ()
 
     @property
     def consistent(self) -> bool:
@@ -126,6 +144,8 @@ def unit_masses(codes: list[str], files: list[SourceFile]) -> dict[str, UnitMass
         if HALF_STEP / mass + HALF_STEP / quantity <= PRECISION:
             votes[code].append((mass / quantity).quantize(RATIO))
 
+    transports = transport_options(list(totals), files)
+
     result = {}
     for code, (mass_sum, quantity_sum, count) in totals.items():
         values = votes.get(code, [])
@@ -140,8 +160,45 @@ def unit_masses(codes: list[str], files: list[SourceFile]) -> dict[str, UnitMass
             compositions=count,
             precise=len(values),
             agreeing=agreeing,
+            transports=transports.get(code, ()),
         )
     return result
+
+
+def transport_options(codes: list[str], files: list[SourceFile]) -> dict[str, tuple[TransportOption, ...]]:
+    """Por material, a composição de transporte mais frequente em cada via.
+
+    No SICRO a composição de transporte depende do tipo de material (granel,
+    carga seca, betuminoso...) e da via; cada composição do analítico que
+    transporta o material vota uma vez por via.
+    """
+    if not codes or not files:
+        return {}
+    counts: dict[tuple[str, str], Counter] = defaultdict(Counter)
+    labels: dict[str, tuple[str, str]] = {}
+    for _composition, material, via, code, description, unit in (
+        TransportItem.objects
+        .filter(source_files__in=files, proprietary_item__code__in=codes, input_group__in=VIAS)
+        .values_list(
+            "composition_id", "proprietary_item__code", "input_group",
+            "generic_item__code", "generic_description__description", "unit__unit",
+        )
+        .distinct()
+    ):
+        if not code:
+            continue
+        counts[(material, via)][code] += 1
+        labels.setdefault(code, (description or "", unit or ""))
+
+    options: dict[str, list[TransportOption]] = defaultdict(list)
+    for (material, via), counter in counts.items():
+        code, count = min(counter.items(), key=lambda pair: (-pair[1], pair[0]))
+        description, unit = labels[code]
+        options[material].append(TransportOption(via, code, description, unit, count))
+    return {
+        material: tuple(sorted(items, key=lambda option: VIAS.index(option.via)))
+        for material, items in options.items()
+    }
 
 
 def lookup(codes: list[str], *, data_base: date | None) -> dict[str, UnitMass]:

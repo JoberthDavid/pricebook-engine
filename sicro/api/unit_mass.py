@@ -8,6 +8,10 @@ Há um analítico por data-base, válido para todas as UFs. Cada material vem
 do analítico da data-base pedida ou, se não estiver lá, do mais recente que
 o tenha, com "data_base" e "substituted" próprios. Materiais sem
 transporte em nenhuma composição carregada não vêm.
+
+"transports" traz, por tipo de via (LN, RP, PV, FO), a composição de
+transporte que o SICRO mais usa para o material: é com ela que a cotação
+do budget-engine calcula o frete até a obra.
 """
 
 from datetime import date
@@ -62,6 +66,16 @@ class UnitMassViewSet(viewsets.ViewSet):
                     "consistent": item.consistent,
                     "data_base": item.data_base.isoformat(),
                     "substituted": item.substituted,
+                    "transports": [
+                        {
+                            "via": option.via,
+                            "code": option.code,
+                            "description": option.description,
+                            "unit": option.unit,
+                            "compositions": option.compositions,
+                        }
+                        for option in item.transports
+                    ],
                 }
                 for item in (masses[code] for code in codes if code in masses)
             ],

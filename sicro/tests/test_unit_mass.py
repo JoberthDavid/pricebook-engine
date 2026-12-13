@@ -179,8 +179,37 @@ class UnitMassTests(TestCase):
                 "code": "M0028", "unit": "m³", "mass_per_unit": "1.5",
                 "compositions": 1, "precise": 1, "agreeing": 1, "consistent": True,
                 "data_base": "2023-07-01", "substituted": False,
+                "transports": [
+                    {"via": "LN", "code": "5914359", "description": "Transporte em leito natural",
+                     "unit": "tkm", "compositions": 1},
+                    {"via": "PV", "code": "5914374", "description": "Transporte em rodovia pavimentada",
+                     "unit": "tkm", "compositions": 1},
+                ],
             }],
         })
+
+    def test_composicao_de_transporte_mais_usada_por_via(self):
+        self.sand_in("1", "1.5")
+        self.sand_in("2", "3")
+        # Uma terceira composição leva a areia por outro transporte pavimentado.
+        other, other_text = self.item("5914389", "Transporte pavimentado (outro)", COMPOSICAO)
+        composition = self.composition()
+        consumed = MaterialItem.objects.create(
+            composition=composition, generic_item=self.sand, generic_description=self.sand_description,
+            unit=self.m3, input_quantity=Decimal("1"), input_group=MATERIAL,
+        )
+        consumed.source_files.add(self.analytic)
+        transport = TransportItem.objects.create(
+            composition=composition, generic_item=other, generic_description=other_text,
+            unit=self.tkm, input_quantity=Decimal("1.5"), input_group=PAVIMENTADO, proprietary_item=self.sand,
+        )
+        transport.source_files.add(self.analytic)
+
+        sand = lookup(["M0028"], data_base=date(2023, 7, 1))["M0028"]
+        self.assertEqual(
+            [(option.via, option.code, option.compositions) for option in sand.transports],
+            [("LN", "5914359", 2), ("PV", "5914374", 2)],
+        )
 
     def test_endpoint_valida_os_parametros(self):
         self.assertEqual(self.client.get("/massas-unitarias/").status_code, 400)
