@@ -113,6 +113,7 @@ def test_worker_registration_and_queue_status():
 # ----------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.django_db
 def test_process_real_files():
     uf = process("uf.xlsx")

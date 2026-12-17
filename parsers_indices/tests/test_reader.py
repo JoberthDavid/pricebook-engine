@@ -80,6 +80,7 @@ def test_discontinued_series_footnote():
     assert "descontinuado" in note.message and note.subject == "ASFALTO DILUIDO DE PETROLEO ADP"
 
 
+@pytest.mark.slow
 def test_all_files_label_combinations():
     """57 grafias (sem a chamada de rodapé de "ADP1"); normalizadas, 50 combinações de nome e base, em 33 séries."""
     raw, keys = set(), Counter()

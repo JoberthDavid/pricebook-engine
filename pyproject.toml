@@ -1,5 +1,5 @@
 [tool.ruff]
-target-version = "py310"
+target-version = "py312"
 extend-exclude = ["staticfiles", "**/migrations/**"]
 
 [tool.ruff.lint]
@@ -19,4 +19,5 @@ markers = [
     "integration: testes que usam serviços reais (S3). Rodam só com `pytest -m integration`.",
     "s3: testes que usam o bucket S3 configurado.",
     "reference: testes de referência com planilhas reais (ver ingestion/tests/reference_cases/README.md).",
+    "slow: lêem os arquivos reais do SICRO, dos índices e da ANP (quase todo o tempo da suíte). No CI rodam num job à parte; localmente, `pytest -m 'not slow and not integration'` pula.",
 ]

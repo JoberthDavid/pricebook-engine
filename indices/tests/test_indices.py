@@ -55,6 +55,7 @@ def value(name, base, month):
 # ----------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_seed_covers_every_label_of_the_real_files():
     known = {(alias, date(int(b[3:]), int(b[:2]), 1)) for _, b, _, aliases in SERIES for alias in aliases}
     keys = set()

@@ -182,6 +182,7 @@ def test_empty_file():
 # ----------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_real_file_df_2023_07():
     result = SicroAnalyticParser().parse(REAL_AN.read_bytes(), ParseContext("SC", "AN", "DF", "ON", date(2023, 7, 1)))
 

@@ -100,6 +100,7 @@ pip install -r requirements-dev.txt
 ruff check .
 pytest                 # testes unitários; não acessam o S3
 pytest -m integration  # só os testes que usam o bucket S3 real
+pytest -m "not slow and not integration"  # sem os que leem os arquivos reais (~40 s)
 ```
 
 Os testes dos apps `structures`, `parsers` e `parsers_sicro` e o teste de arquitetura (`tests/test_architecture.py`) são Python puro e rodam sem banco nem `.env`: `pytest structures/tests parsers/tests parsers_sicro/tests tests`. A suíte do `parsers` inclui a equivalência entre os leitores calamine e openpyxl nas planilhas reais.
@@ -108,7 +109,7 @@ Os testes de referência (`pytest -m reference`) processam planilhas reais do SI
 
 Os testes unitários usam um banco SQLite de teste e não precisam das credenciais reais, mas as variáveis obrigatórias precisam existir (valores fictícios bastam).
 
-O CI (`.github/workflows/ci.yml`) roda lint e testes unitários em Python 3.10 a cada push na `main` e em cada pull request. Os testes de integração rodam só sob demanda, pela aba Actions (Run workflow, marcando "Rodar também os testes de integração"). Para isso, cadastre no repositório as variáveis `AWS_STORAGE_BUCKET_NAME` e `AWS_S3_REGION_NAME` e os segredos `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`.
+O CI (`.github/workflows/ci.yml`) roda lint e testes unitários em Python 3.12, com os testes lentos (marcados com `slow`, que leem os arquivos reais) num job em paralelo, a cada push na `main` e em cada pull request. Os testes de integração rodam só sob demanda, pela aba Actions (Run workflow, marcando "Rodar também os testes de integração"). Para isso, cadastre no repositório as variáveis `AWS_STORAGE_BUCKET_NAME` e `AWS_S3_REGION_NAME` e os segredos `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`.
 
 ## Validação das composições
 

@@ -43,6 +43,7 @@ def values(result, code):
 # ----------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "parser, file_name, items, monetary_values",
     [
@@ -60,6 +61,7 @@ def test_real_files_counts(parser, file_name, items, monetary_values):
     assert all(isinstance(m.value, Decimal) for m in result.monetary_values)
 
 
+@pytest.mark.slow
 def test_compositions_known_rows():
     result = parse(SicroCompositionsPdfParser(), "SI.pdf")
     items = by_code(result)
@@ -71,6 +73,7 @@ def test_compositions_known_rows():
     assert "  " not in items["1917439"].description
 
 
+@pytest.mark.slow
 def test_materials_and_workmen():
     materials = parse(SicroMaterialsPdfParser(), "MA.pdf")
     assert values(materials, "M0003") == [(Decimal("2.8793"), "MA", "CT", "kg")]

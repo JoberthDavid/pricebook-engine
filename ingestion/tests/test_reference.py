@@ -34,6 +34,7 @@ STRICT = os.environ.get("PRICEBOOK_REFERENCE_STRICT") == "1"
 CASES = discover_cases()
 
 
+@pytest.mark.slow
 @pytest.mark.reference
 @pytest.mark.django_db
 @pytest.mark.parametrize("case", CASES or [None], ids=[c.name for c in CASES] or ["sem-casos"])
