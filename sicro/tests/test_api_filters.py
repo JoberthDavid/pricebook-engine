@@ -217,6 +217,16 @@ class GenericItemFilterTests(TestCase):
             [self.item_1],
         )
 
+    def test_filter_by_exact_codes(self):
+        filtered = GenericItemFilter(
+            data={"code__in": "M1001,M2001,X9999"},
+            queryset=GenericItem.objects.all(),
+        ).qs
+        self.assertEqual(sorted(item.code for item in filtered), ["M1001", "M2001"])
+
+        only_one = GenericItemFilter(data={"code__in": "M1001"}, queryset=GenericItem.objects.all()).qs
+        self.assertEqual([item.code for item in only_one], ["M1001"])
+
     def test_filter_by_description_prefix(self):
         queryset = GenericItem.objects.all()
 

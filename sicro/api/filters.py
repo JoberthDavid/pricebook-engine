@@ -196,6 +196,13 @@ class GenericItemFilter(django_filters.FilterSet):
         lookup_expr="startswith",
     )
 
+    # Códigos exatos, separados por vírgula: o eng-app busca de uma vez as
+    # descrições das composições de um orçamento.
+    code__in = django_filters.BaseInFilter(
+        field_name="code",
+        lookup_expr="in",
+    )
+
     descriptions = django_filters.CharFilter(
         field_name="descriptions__description",
         lookup_expr="startswith",
@@ -219,6 +226,7 @@ class GenericItemFilter(django_filters.FilterSet):
         fields = [
             "source_files",
             "code",
+            "code__in",
             "descriptions",
             "descriptions__group",
             "search",
