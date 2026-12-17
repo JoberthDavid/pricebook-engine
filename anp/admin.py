@@ -22,6 +22,7 @@ from anp.models import (
     AsphaltPriceRevision,
     AsphaltProduct,
     AsphaltProductAlias,
+    AsphaltOrigin,
     IcmsRate,
     PricePublication,
     SicroAsphaltMaterial,
@@ -158,3 +159,23 @@ class IcmsRateAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(AsphaltOrigin)
+class AsphaltOriginAdmin(admin.ModelAdmin):
+    """Refinarias e distribuidoras: a UF dá o preço da ANP e o ICMS (UC-11)."""
+
+    list_display = ['name', 'municipality', 'uf', 'materiais', 'active']
+    list_filter = ['uf', 'active']
+    list_editable = ['active']
+    search_fields = ['name', 'municipality']
+    filter_horizontal = ['materials']
+    fields = ['name', 'municipality', 'uf', 'materials', 'active', 'notes']
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related('materials')
+
+    @admin.display(description='Materiais')
+    def materiais(self, obj):
+        codes = [material.sicro_code for material in obj.materials.all()]
+        return ', '.join(codes) if codes else 'todos'

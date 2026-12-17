@@ -222,3 +222,34 @@ class IcmsRate(models.Model):
 
     def __str__(self):
         return f'{self.uf}: {self.rate if self.rate is not None else "—"}%'
+
+
+class AsphaltOrigin(models.Model):
+    """Refinaria ou distribuidora de materiais asfálticos (UC-11).
+
+    A UF define o preço da ANP e o ICMS usados no preço posto na obra. Sem
+    materiais marcados, a origem fornece todos os materiais SICRO com preço
+    da ANP. Os km de cada origem até a obra ficam no orçamento
+    (budget-engine), que guarda o id desta tabela.
+    """
+
+    name = models.CharField(verbose_name='Nome', max_length=200)
+    municipality = models.CharField(verbose_name='Município', max_length=120)
+    uf = models.CharField(verbose_name='UF', max_length=2, choices=UF)
+    materials = models.ManyToManyField(
+        SicroAsphaltMaterial,
+        verbose_name='Materiais SICRO fornecidos',
+        blank=True,
+        related_name='origins',
+        help_text='Nenhum marcado: a origem fornece todos os materiais asfálticos.',
+    )
+    active = models.BooleanField(verbose_name='Ativa', default=True)
+    notes = models.TextField(verbose_name='Observações', blank=True, default='')
+
+    class Meta:
+        verbose_name = 'Origem (refinaria ou distribuidora)'
+        verbose_name_plural = 'Origens (refinarias e distribuidoras)'
+        ordering = ['uf', 'municipality', 'name']
+
+    def __str__(self):
+        return f'{self.name} - {self.municipality}/{self.uf}'

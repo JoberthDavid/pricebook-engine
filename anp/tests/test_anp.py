@@ -278,3 +278,31 @@ def test_aliquotas_icms_uma_linha_por_uf(client, admin_client):
     page = admin_client.get(reverse("admin:anp_icmsrate_changelist")).content.decode()
     assert 'name="form-0-rate"' in page
     assert admin_client.get(reverse("admin:anp_icmsrate_add")).status_code == 403
+
+
+@pytest.mark.django_db
+def test_origens_asfalticas(client, admin_client):
+    from anp.models import AsphaltOrigin, AsphaltProduct, SicroAsphaltMaterial
+
+    product = AsphaltProduct.objects.create(name="CAP 50/70 (teste)")
+    cap = SicroAsphaltMaterial.objects.create(product=product, sicro_code="X0104", sicro_description="CAP 50/70")
+    refinery = AsphaltOrigin.objects.create(name="REGAP", municipality="Betim", uf="MG")
+    distributor = AsphaltOrigin.objects.create(name="Distribuidora", municipality="Senador Canedo", uf="GO")
+    distributor.materials.add(cap)
+    AsphaltOrigin.objects.create(name="Inativa", municipality="Paulínia", uf="SP", active=False)
+
+    rows = client.get("/origens-asfalticas/").json()
+    assert [row["name"] for row in rows] == ["Distribuidora", "REGAP", "Inativa"]
+    assert rows[0]["material_codes"] == ["X0104"]
+    assert rows[1] == {
+        "id": refinery.pk, "name": "REGAP", "municipality": "Betim", "uf": "MG",
+        "material_codes": [], "active": True, "notes": "",
+    }
+    assert len(client.get("/origens-asfalticas/", {"active": "true"}).json()) == 2
+    assert [row["id"] for row in client.get("/origens-asfalticas/", {"id__in": str(refinery.pk)}).json()] == [
+        refinery.pk
+    ]
+
+    page = admin_client.get(reverse("admin:anp_asphaltorigin_changelist")).content.decode()
+    assert "REGAP" in page and "todos" in page
+    assert admin_client.get(reverse("admin:anp_asphaltorigin_add")).status_code == 200

@@ -12,6 +12,9 @@ Leitura dos preços ANP de produtos asfálticos.
                                        contagens, resumo e problemas (filtros: status, scope)
     GET /precos-asfalticos/            preços da ANP em R$/kg (filtros: product, name, scope,
                                        locality, month, month_after, month_before)
+    GET /origens-asfalticas/           refinarias e distribuidoras (admin): UF, materiais SICRO
+                                       fornecidos (vazio = todos), ativa (filtros: id, id__in,
+                                       uf, uf__in, active)
     GET /aliquotas-icms/               alíquota de ICMS (%) de cada UF, para o preço posto na
                                        obra dos materiais asfálticos (filtro: uf); sem alíquota
                                        informada, rate vem null
@@ -40,6 +43,7 @@ from anp.models import (
     AsphaltPrice,
     AsphaltPriceRevision,
     AsphaltProduct,
+    AsphaltOrigin,
     IcmsRate,
     PricePublication,
     SicroAsphaltMaterial,
@@ -224,3 +228,26 @@ class IcmsRateViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         return IcmsRate.objects.order_by("uf")
+
+
+class AsphaltOriginSerializer(serializers.ModelSerializer):
+    material_codes = serializers.SerializerMethodField(help_text="Códigos SICRO fornecidos; vazio = todos.")
+
+    class Meta:
+        model = AsphaltOrigin
+        fields = ["id", "name", "municipality", "uf", "material_codes", "active", "notes"]
+
+    def get_material_codes(self, obj) -> list[str]:
+        return sorted(material.sicro_code for material in obj.materials.all())
+
+
+class AsphaltOriginViewSet(viewsets.ReadOnlyModelViewSet):
+    """Refinarias e distribuidoras (poucas linhas; sem paginação)."""
+
+    permission_classes = [AnpRead]
+    serializer_class = AsphaltOriginSerializer
+    pagination_class = None
+    filterset_fields = {"id": ["exact", "in"], "uf": ["exact", "in"], "active": ["exact"]}
+
+    def get_queryset(self):
+        return AsphaltOrigin.objects.prefetch_related("materials").order_by("uf", "municipality", "name")
