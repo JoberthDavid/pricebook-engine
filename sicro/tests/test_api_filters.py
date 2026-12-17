@@ -305,6 +305,7 @@ class GenericItemFilterTests(TestCase):
         )
         # Composição só no analítico, sem preço no sintético.
         analytic_only = GenericItem.objects.create(code="4915757")
+        shared.generic_items.add(analytic_only)
         Composition.objects.create(
             generic_item=analytic_only, generic_description=shared, unit=unit,
             production=Decimal("1"), composition_group="11",
