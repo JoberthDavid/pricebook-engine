@@ -262,3 +262,19 @@ def test_api_materials_revisions_and_publications(client):
     publications = results(client.get("/precos-asfalticos-publicacoes/", {"scope": "UF"}))
     assert [p["file"]["original_name"] for p in publications] == ["b.xlsx", "a.xlsx"]
     assert publications[0]["revised_values"] == 1 and publications[0]["missing_count"] == 0
+
+
+@pytest.mark.django_db
+def test_aliquotas_icms_uma_linha_por_uf(client, admin_client):
+    from anp.models import IcmsRate
+
+    rows = client.get("/aliquotas-icms/").json()
+    assert len(rows) == 27
+    assert rows[0] == {"uf": "AC", "rate": None, "notes": "", "updated_at": rows[0]["updated_at"]}
+
+    IcmsRate.objects.filter(uf="GO").update(rate=Decimal("19"))
+    assert client.get("/aliquotas-icms/", {"uf__in": "GO,BA"}).json()[1]["rate"] == "19.0000"
+    # O admin edita na lista, sem incluir nem apagar UFs.
+    page = admin_client.get(reverse("admin:anp_icmsrate_changelist")).content.decode()
+    assert 'name="form-0-rate"' in page
+    assert admin_client.get(reverse("admin:anp_icmsrate_add")).status_code == 403

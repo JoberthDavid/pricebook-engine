@@ -7,7 +7,8 @@ Admin dos preços ANP de asfaltos:
 - Produtos: nome, último mês publicado, grafias e materiais SICRO
   (editáveis);
 - Materiais SICRO ↔ produtos ANP: a correspondência (editável);
-- Preços e Revisões: só consulta.
+- Preços e Revisões: só consulta;
+- Alíquotas de ICMS: uma por UF, editáveis na lista (UC-11).
 """
 
 from django.contrib import admin
@@ -21,6 +22,7 @@ from anp.models import (
     AsphaltPriceRevision,
     AsphaltProduct,
     AsphaltProductAlias,
+    IcmsRate,
     PricePublication,
     SicroAsphaltMaterial,
     month_label,
@@ -139,3 +141,20 @@ class AsphaltPriceRevisionAdmin(ReadOnlyAdmin):
     @admin.display(description='Mês', ordering='month')
     def mes(self, obj):
         return month_label(obj.month)
+
+
+@admin.register(IcmsRate)
+class IcmsRateAdmin(admin.ModelAdmin):
+    """Uma linha por UF (criadas pela migration): só a alíquota e a fonte mudam."""
+
+    list_display = ['uf', 'rate', 'notes', 'updated_at']
+    list_editable = ['rate', 'notes']
+    list_per_page = 50
+    readonly_fields = ['uf', 'updated_at']
+    fields = ['uf', 'rate', 'notes', 'updated_at']
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

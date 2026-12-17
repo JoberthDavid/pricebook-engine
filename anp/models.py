@@ -1,7 +1,10 @@
-"""Produtos, grafias, preços, revisões, publicações (a fila) e correspondência com o SICRO."""
+"""Produtos, grafias, preços, revisões, publicações (a fila), correspondência com o SICRO e ICMS por UF."""
 
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
+
+from structures.choices import UF
 
 MONTH_NAMES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 
@@ -189,3 +192,33 @@ class AsphaltPriceRevision(models.Model):
 
     def __str__(self):
         return f'{self.product} {self.locality} {month_label(self.month)}: {self.old_price} → {self.new_price}'
+
+
+class IcmsRate(models.Model):
+    """Alíquota de ICMS dos materiais asfálticos por UF de origem (UC-11).
+
+    O preço da ANP vem sem ICMS; o budget-engine soma o ICMS "por dentro"
+    (preço ÷ (1 − alíquota)) pela UF da refinaria ou distribuidora. Uma
+    linha por UF; sem alíquota, o cálculo da origem avisa que falta.
+    """
+
+    uf = models.CharField(verbose_name='UF', max_length=2, unique=True, choices=UF)
+    rate = models.DecimalField(
+        verbose_name='Alíquota (%)',
+        max_digits=7,
+        decimal_places=4,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text='Percentual, por exemplo 19 ou 20,5. Vazio: ainda não informada.',
+    )
+    notes = models.CharField(verbose_name='Fonte / observação', max_length=255, blank=True, default='')
+    updated_at = models.DateTimeField(verbose_name='Atualizado em', auto_now=True)
+
+    class Meta:
+        verbose_name = 'Alíquota de ICMS'
+        verbose_name_plural = 'Alíquotas de ICMS (materiais asfálticos)'
+        ordering = ['uf']
+
+    def __str__(self):
+        return f'{self.uf}: {self.rate if self.rate is not None else "—"}%'

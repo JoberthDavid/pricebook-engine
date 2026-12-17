@@ -4,12 +4,14 @@ from anp.api import (
     AsphaltPriceRevisionViewSet,
     AsphaltPriceViewSet,
     AsphaltProductViewSet,
+    IcmsRateViewSet,
     PricePublicationViewSet,
     SicroMaterialViewSet,
     SicroPriceViewSet,
 )
 
 router = SimpleRouter()
+router.register(r"aliquotas-icms", IcmsRateViewSet, basename="IcmsRate")
 router.register(r"precos-asfalticos-produtos", AsphaltProductViewSet, basename="AsphaltProduct")
 router.register(r"precos-asfalticos-sicro-materiais", SicroMaterialViewSet, basename="SicroAsphaltMaterial")
 router.register(r"precos-asfalticos-sicro", SicroPriceViewSet, basename="AsphaltSicroPrice")

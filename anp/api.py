@@ -12,6 +12,9 @@ Leitura dos preços ANP de produtos asfálticos.
                                        contagens, resumo e problemas (filtros: status, scope)
     GET /precos-asfalticos/            preços da ANP em R$/kg (filtros: product, name, scope,
                                        locality, month, month_after, month_before)
+    GET /aliquotas-icms/               alíquota de ICMS (%) de cada UF, para o preço posto na
+                                       obra dos materiais asfálticos (filtro: uf); sem alíquota
+                                       informada, rate vem null
     GET /precos-asfalticos-sicro/      os mesmos preços pela descrição do SICRO, na unidade do
                                        SICRO (R$/t): um registro por material SICRO, local e mês
                                        (filtros: sicro_code, scope, locality, month, month_after,
@@ -37,6 +40,7 @@ from anp.models import (
     AsphaltPrice,
     AsphaltPriceRevision,
     AsphaltProduct,
+    IcmsRate,
     PricePublication,
     SicroAsphaltMaterial,
 )
@@ -202,3 +206,21 @@ class PricePublicationViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         return PricePublication.objects.select_related("upload").order_by("-pk")
+
+
+class IcmsRateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = IcmsRate
+        fields = ["uf", "rate", "notes", "updated_at"]
+
+
+class IcmsRateViewSet(viewsets.ReadOnlyModelViewSet):
+    """Alíquota de ICMS por UF (27 linhas; sem paginação)."""
+
+    permission_classes = [AnpRead]
+    serializer_class = IcmsRateSerializer
+    pagination_class = None
+    filterset_fields = {"uf": ["exact", "iexact", "in"]}
+
+    def get_queryset(self):
+        return IcmsRate.objects.order_by("uf")

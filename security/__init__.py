@@ -9,7 +9,7 @@ scope de leitura do seu app:
     sicro:read        /arquivos-base/, /itens/, /composicoes/, /valores-monetarios/, /massas-unitarias/, /compositions/...
     validations:read  /validacoes-composicoes/
     indices:read      /indices-reajustamento*/
-    anp:read          /precos-asfalticos*/
+    anp:read          /precos-asfalticos*/ e /aliquotas-icms/
 
 Configuração (.env): MANIFOLD_JWKS_URL, MANIFOLD_JWT_ISSUER (padrão
 manifold-api) e MANIFOLD_JWT_AUDIENCE (padrão pricebook-engine). O admin
