@@ -1,5 +1,5 @@
 import django_filters
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 from sicro.models import (
 SourceFile,
@@ -8,6 +8,29 @@ GenericDescription,
 MonetaryValue,
 Composition,
 )
+from structures.choices import COMPOSICAO
+
+
+def items_in_group(queryset, value: str):
+    """Itens do grupo (CO, MA, MO, EQ...), pelo que o item é no SICRO.
+
+    O grupo da descrição não basta: a descrição é única pelo texto e é
+    reaproveitada entre itens, então um material cuja descrição é igual à
+    de uma composição (M3502 "Mistura betuminosa") herdava o grupo CO e
+    aparecia na busca de composições. Vale o grupo dos valores monetários
+    do item (e, para CO, ter composição no analítico); o grupo da descrição
+    só decide para itens sem nenhum valor monetário.
+    """
+    group = value.strip().upper()
+    if not group:
+        return queryset
+    values = MonetaryValue.objects.filter(generic_item=OuterRef("pk"))
+    condition = Q(Exists(values.filter(group__startswith=group))) | (
+        ~Q(Exists(values)) & Q(descriptions__group__startswith=group)
+    )
+    if COMPOSICAO.startswith(group):
+        condition |= Q(Exists(Composition.objects.filter(generic_item=OuterRef("pk"))))
+    return queryset.filter(condition).distinct()
 
 class SourceFileFilter(django_filters.FilterSet):
     """
@@ -178,9 +201,10 @@ class GenericItemFilter(django_filters.FilterSet):
         lookup_expr="startswith",
     )
 
+    # Grupo do item no SICRO (CO para composições), não só o da descrição:
+    # ver items_in_group.
     descriptions__group = django_filters.CharFilter(
-        field_name="descriptions__group",
-        lookup_expr="startswith",
+        method="filter_group",
     )
 
     # Busca em tempo real do eng-app: um só termo que casa com o
@@ -199,6 +223,9 @@ class GenericItemFilter(django_filters.FilterSet):
             "descriptions__group",
             "search",
         ]
+
+    def filter_group(self, queryset, name, value):
+        return items_in_group(queryset, value)
 
     def filter_search(self, queryset, name, value):
         term = value.strip()

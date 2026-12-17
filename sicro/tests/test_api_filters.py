@@ -286,6 +286,43 @@ class GenericItemFilterTests(TestCase):
         )
 
 
+    def test_grupo_vem_do_que_o_item_e_e_nao_da_descricao_reaproveitada(self):
+        """M3502 "Mistura betuminosa" é material, mas a descrição (única pelo
+        texto) veio do sintético de composições com o grupo CO."""
+        shared = GenericDescription.objects.create(description="Mistura betuminosa", group=COMPOSICAO)
+        material = GenericItem.objects.create(code="M3502")
+        shared.generic_items.add(material)
+        unit = Unit.objects.create(unit="t")
+        MonetaryValue.objects.create(
+            generic_item=material, source_file=self.source_2023, type_system=ONERADO,
+            unit=unit, monetary_value=Decimal("100"), group=MATERIAL,
+        )
+        priced = GenericItem.objects.create(code="4011209")
+        shared.generic_items.add(priced)
+        MonetaryValue.objects.create(
+            generic_item=priced, source_file=self.source_2023, type_system=ONERADO,
+            unit=unit, monetary_value=Decimal("300"), group=COMPOSICAO,
+        )
+        # Composição só no analítico, sem preço no sintético.
+        analytic_only = GenericItem.objects.create(code="4915757")
+        Composition.objects.create(
+            generic_item=analytic_only, generic_description=shared, unit=unit,
+            production=Decimal("1"), composition_group="11",
+        )
+
+        def search(term, group=COMPOSICAO):
+            return sorted(
+                item.code
+                for item in GenericItemFilter(
+                    data={"search": term, "descriptions__group": group}, queryset=GenericItem.objects.all()
+                ).qs
+            )
+
+        self.assertEqual(search("M35"), [])
+        self.assertEqual(search("mistura"), ["4011209", "4915757"])
+        self.assertEqual(search("mistura", MATERIAL), ["M3502"])
+
+
 class GenericDescriptionFilterTests(TestCase):
 
     def setUp(self):

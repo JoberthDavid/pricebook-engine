@@ -7,7 +7,14 @@ from rest_framework.permissions import BasePermission, SAFE_METHODS
 from rest_framework.viewsets import ModelViewSet
 from sicro.models import SourceFile, Composition, EquipmentItem, WorkmanItem, MaterialItem, AuxiliaryActivityItem, TransportItem, GenericItem, GenericDescription, Unit, MonetaryValue
 from sicro.api.serializers import SourceFileFullyDetailedSerializer, GenericItemSerializer, GenericDescriptionSerializer, UnitSerializer, MonetaryValueSerializer, CompositionSerializer, EquipmentItemSerializer, WorkmanItemSerializer, MaterialItemSerializer, AuxiliaryActivityItemSerializer, TransportItemSerializer
-from sicro.api.filters import SourceFileFilter, GenericItemFilter, GenericDescriptionFilter, MonetaryValueFilter, CompositionFilter
+from sicro.api.filters import (
+    CompositionFilter,
+    GenericDescriptionFilter,
+    GenericItemFilter,
+    MonetaryValueFilter,
+    SourceFileFilter,
+    items_in_group,
+)
 from sicro.usefuls.choices import *
 
 from sicro.api.pagination import MonetaryValuePagination
@@ -89,7 +96,10 @@ class CompositionItemViewSet(ModelViewSet):
     filterset_class = GenericItemFilter
 
     def get_queryset(self):           
-        return GenericItem.objects.prefetch_related('source_files').prefetch_related('descriptions').filter(descriptions__group=COMPOSICAO)
+        return items_in_group(
+            GenericItem.objects.prefetch_related('source_files').prefetch_related('descriptions'),
+            COMPOSICAO,
+        )
 
 
 class EquipmentItemViewSet(ModelViewSet):
