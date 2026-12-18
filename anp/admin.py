@@ -8,15 +8,21 @@ Admin dos preços ANP de asfaltos:
   (editáveis);
 - Materiais SICRO ↔ produtos ANP: a correspondência (editável);
 - Preços e Revisões: só consulta;
-- Alíquotas de ICMS: uma por UF, editáveis na lista (UC-11).
+- Alíquotas de ICMS: uma por UF, editáveis na lista (UC-11);
+- Origens (refinarias e distribuidoras): cadastro um a um ou importação
+  de shapefile em .zip (UC18).
 """
 
-from django.contrib import admin
-from django.urls import reverse
+from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import redirect
+from django.template.response import TemplateResponse
+from django.urls import path, reverse
 from django.utils.html import format_html, format_html_join
 
 from core import admin_extensions
-from anp import jobs
+from anp import jobs, shapefile_import
+from anp.forms import ShapefileMappingForm, ShapefileUploadForm
 from anp.models import (
     AsphaltPrice,
     AsphaltPriceRevision,
@@ -163,14 +169,127 @@ class IcmsRateAdmin(admin.ModelAdmin):
 
 @admin.register(AsphaltOrigin)
 class AsphaltOriginAdmin(admin.ModelAdmin):
-    """Refinarias e distribuidoras: a UF dá o preço da ANP e o ICMS (UC-11)."""
+    """Refinarias e distribuidoras: a UF dá o preço da ANP e o ICMS (UC-11).
 
-    list_display = ['name', 'municipality', 'uf', 'materiais', 'active']
-    list_filter = ['uf', 'active']
+    Cadastro um a um ou pelo botão "Importar shapefile" (UC18): envio do
+    .zip, escolha das colunas com a prévia e gravação numa transação.
+    """
+
+    list_display = ['name', 'code', 'kind', 'municipality', 'uf', 'coordenadas', 'materiais', 'source', 'active']
+    list_filter = ['kind', 'source', 'uf', 'active']
     list_editable = ['active']
-    search_fields = ['name', 'municipality']
+    search_fields = ['name', 'code', 'company', 'municipality']
     filter_horizontal = ['materials']
-    fields = ['name', 'municipality', 'uf', 'materials', 'active', 'notes']
+    fields = [
+        'name', 'kind', 'code', 'company', 'municipality', 'uf', ('latitude', 'longitude'),
+        'materials', 'active', 'source', 'notes',
+    ]
+    readonly_fields = ['source']
+    change_list_template = 'admin/anp/asphaltorigin/change_list.html'
+
+    SESSION_KEY = 'anp_shapefile_import'
+
+    @admin.display(description='Coordenadas')
+    def coordenadas(self, obj):
+        if obj.latitude is None or obj.longitude is None:
+            return '—'
+        return f'{obj.latitude}, {obj.longitude}'
+
+    def get_urls(self):
+        custom = [
+            path(
+                'importar-shapefile/',
+                self.admin_site.admin_view(self.import_shapefile_view),
+                name='anp_asphaltorigin_import_shapefile',
+            ),
+        ]
+        return custom + super().get_urls()
+
+    def import_shapefile_view(self, request):
+        if not self.has_add_permission(request) or not self.has_change_permission(request):
+            raise PermissionDenied
+        stored = request.session.get(self.SESSION_KEY)
+        data = shapefile_import.ShapefileData.from_session(stored) if stored else None
+        upload_form = ShapefileUploadForm()
+        mapping_form = None
+
+        if request.method == 'POST' and request.POST.get('step') == 'upload':
+            upload_form = ShapefileUploadForm(request.POST, request.FILES)
+            if upload_form.is_valid():
+                file = upload_form.cleaned_data['file']
+                try:
+                    data = shapefile_import.read_zip(file, filename=file.name)
+                except shapefile_import.ShapefileError as exc:
+                    upload_form.add_error('file', str(exc))
+                    data = None
+                else:
+                    request.session[self.SESSION_KEY] = data.to_session()
+            else:
+                data = None
+            if data is None:
+                request.session.pop(self.SESSION_KEY, None)
+        elif request.method == 'POST' and request.POST.get('step') == 'import' and data is not None:
+            mapping_form = ShapefileMappingForm(request.POST, fields=data.fields)
+            if mapping_form.is_valid():
+                try:
+                    summary = shapefile_import.import_origins(
+                        data,
+                        mapping_form.mapping(),
+                        kind=mapping_form.cleaned_data['kind'],
+                        title_case=mapping_form.cleaned_data['title_case'],
+                        deactivate_missing=mapping_form.cleaned_data['deactivate_missing'],
+                    )
+                except shapefile_import.ShapefileError as exc:
+                    mapping_form.add_error(None, str(exc))
+                else:
+                    request.session.pop(self.SESSION_KEY, None)
+                    self._report(request, data, summary)
+                    return redirect('admin:anp_asphaltorigin_changelist')
+        elif request.method == 'POST' and request.POST.get('step') == 'cancel':
+            request.session.pop(self.SESSION_KEY, None)
+            return redirect('admin:anp_asphaltorigin_changelist')
+
+        preview = []
+        if data is not None:
+            if mapping_form is None:
+                suggestion = shapefile_import.suggest_mapping(data.fields)
+                mapping_form = ShapefileMappingForm(
+                    initial={
+                        'kind': shapefile_import.suggest_kind(data.filename),
+                        'title_case': True,
+                        **{f'col_{target}': column for target, column in suggestion.items()},
+                    },
+                    fields=data.fields,
+                )
+            preview = [
+                [row['attrs'].get(name, '') for name in data.fields] + [row['lat'], row['lon']]
+                for row in data.rows[:10]
+            ]
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Importar origens de shapefile',
+            'opts': self.model._meta,
+            'upload_form': upload_form,
+            'mapping_form': mapping_form,
+            'data': data,
+            'preview': preview,
+        }
+        return TemplateResponse(request, 'admin/anp/asphaltorigin/import_shapefile.html', context)
+
+    def _report(self, request, data, summary):
+        text = (
+            f'{data.filename}: {len(summary.created)} origem(ns) nova(s), '
+            f'{len(summary.updated)} atualizada(s), {len(summary.skipped)} linha(s) ignorada(s)'
+        )
+        if summary.deactivated:
+            text += f', {len(summary.deactivated)} desativada(s) por não estarem no arquivo'
+        self.message_user(request, f'{text}.', messages.SUCCESS if summary.created or summary.updated else messages.WARNING)
+        for reason in summary.skipped[:20]:
+            self.message_user(request, f'Ignorada — {reason}', messages.WARNING)
+        if len(summary.skipped) > 20:
+            self.message_user(request, f'... e mais {len(summary.skipped) - 20} linha(s) ignorada(s).', messages.WARNING)
+        if summary.deactivated:
+            self.message_user(request, 'Desativadas: ' + '; '.join(summary.deactivated), messages.INFO)
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related('materials')

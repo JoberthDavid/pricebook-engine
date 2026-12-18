@@ -235,7 +235,10 @@ class AsphaltOriginSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AsphaltOrigin
-        fields = ["id", "name", "municipality", "uf", "material_codes", "active", "notes"]
+        fields = [
+            "id", "name", "kind", "code", "company", "municipality", "uf",
+            "latitude", "longitude", "material_codes", "active", "notes",
+        ]
 
     def get_material_codes(self, obj) -> list[str]:
         return sorted(material.sicro_code for material in obj.materials.all())
@@ -247,7 +250,7 @@ class AsphaltOriginViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [AnpRead]
     serializer_class = AsphaltOriginSerializer
     pagination_class = None
-    filterset_fields = {"id": ["exact", "in"], "uf": ["exact", "in"], "active": ["exact"]}
+    filterset_fields = {"id": ["exact", "in"], "uf": ["exact", "in"], "kind": ["exact", "in"], "active": ["exact"]}
 
     def get_queryset(self):
         return AsphaltOrigin.objects.prefetch_related("materials").order_by("uf", "municipality", "name")

@@ -296,7 +296,8 @@ def test_origens_asfalticas(client, admin_client):
     assert [row["name"] for row in rows] == ["Distribuidora", "REGAP", "Inativa"]
     assert rows[0]["material_codes"] == ["X0104"]
     assert rows[1] == {
-        "id": refinery.pk, "name": "REGAP", "municipality": "Betim", "uf": "MG",
+        "id": refinery.pk, "name": "REGAP", "kind": "", "code": "", "company": "",
+        "municipality": "Betim", "uf": "MG", "latitude": None, "longitude": None,
         "material_codes": [], "active": True, "notes": "",
     }
     assert len(client.get("/origens-asfalticas/", {"active": "true"}).json()) == 2

@@ -233,9 +233,30 @@ class AsphaltOrigin(models.Model):
     (budget-engine), que guarda o id desta tabela.
     """
 
+    REFINARIA = 'refinaria'
+    DISTRIBUIDORA = 'distribuidora'
+    OUTRA = 'outra'
+    KINDS = [(REFINARIA, 'Refinaria'), (DISTRIBUIDORA, 'Distribuidora'), (OUTRA, 'Outra')]
+
+    MANUAL = 'manual'
+    SHAPEFILE = 'shapefile'
+    SOURCES = [(MANUAL, 'Digitada no admin'), (SHAPEFILE, 'Importada de shapefile')]
+
     name = models.CharField(verbose_name='Nome', max_length=200)
+    kind = models.CharField(verbose_name='Tipo', max_length=20, choices=KINDS, blank=True, default='')
+    code = models.CharField(
+        verbose_name='Código (sigla)',
+        max_length=60,
+        blank=True,
+        default='',
+        help_text='Código da origem no arquivo importado (ex.: REPAR). Identifica a origem nas reimportações.',
+    )
+    company = models.CharField(verbose_name='Empresa', max_length=200, blank=True, default='')
     municipality = models.CharField(verbose_name='Município', max_length=120)
     uf = models.CharField(verbose_name='UF', max_length=2, choices=UF)
+    latitude = models.DecimalField(verbose_name='Latitude', max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(verbose_name='Longitude', max_digits=9, decimal_places=6, null=True, blank=True)
+    source = models.CharField(verbose_name='Origem do cadastro', max_length=20, choices=SOURCES, default=MANUAL)
     materials = models.ManyToManyField(
         SicroAsphaltMaterial,
         verbose_name='Materiais SICRO fornecidos',
@@ -250,6 +271,13 @@ class AsphaltOrigin(models.Model):
         verbose_name = 'Origem (refinaria ou distribuidora)'
         verbose_name_plural = 'Origens (refinarias e distribuidoras)'
         ordering = ['uf', 'municipality', 'name']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['kind', 'code'],
+                condition=~models.Q(code=''),
+                name='anp_origin_unique_kind_code',
+            ),
+        ]
 
     def __str__(self):
         return f'{self.name} - {self.municipality}/{self.uf}'

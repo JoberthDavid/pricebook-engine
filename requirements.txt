@@ -20,6 +20,8 @@ whitenoise==6.9.0
 # reais; atualizar junto com os testes de referência.
 python-calamine==0.8.3
 pdfplumber==0.11.10
+# Shapefile das origens asfálticas (UC18), Python puro, sem GDAL.
+pyshp==3.2.0
 
 # Acesso à API: JWT EdDSA do manifold-api (app security)
 PyJWT==2.10.1

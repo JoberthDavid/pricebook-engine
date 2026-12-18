@@ -1,0 +1,72 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Início</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url 'admin:anp_asphaltorigin_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; {{ title }}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>Carrega refinarias ou distribuidoras de um shapefile de pontos compactado em .zip (por exemplo, as camadas
+    da ANP). Uma camada por vez. As coordenadas precisam estar em graus (SIRGAS 2000 ou WGS 84). Origens já
+    cadastradas são reconhecidas pelo tipo e código (sigla) ou por nome, município e UF; as digitadas no admin
+    ganham código e coordenadas e mantêm os materiais marcados.</p>
+
+  {% if not data %}
+  <form method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="step" value="upload">
+    <fieldset class="module aligned">
+      <h2>1. Enviar o arquivo</h2>
+      {% for field in upload_form %}
+        <div class="form-row">
+          {{ field.errors }}
+          {{ field.label_tag }} {{ field }}
+          {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </fieldset>
+    <div class="submit-row"><input type="submit" value="Ler o arquivo" class="default"></div>
+  </form>
+  {% else %}
+  <div class="module">
+    <h2>{{ data.filename }}</h2>
+    <p>{{ data.rows|length }} ponto(s) · sistema {{ data.crs }} · textos em {{ data.encoding }}</p>
+    {% if data.warnings %}<ul class="messagelist">{% for warning in data.warnings %}<li class="warning">{{ warning }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+
+  <div class="module" style="overflow-x:auto">
+    <h2>Prévia (até 10 linhas)</h2>
+    <table>
+      <thead><tr>{% for name in data.fields %}<th>{{ name }}</th>{% endfor %}<th>Latitude</th><th>Longitude</th></tr></thead>
+      <tbody>
+        {% for row in preview %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if mapping_form.non_field_errors %}<p class="errornote">{{ mapping_form.non_field_errors|join:" " }}</p>{% endif %}
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="step" value="import">
+    <fieldset class="module aligned">
+      <h2>2. Colunas e opções</h2>
+      {% for field in mapping_form %}
+        <div class="form-row">
+          {{ field.errors }}
+          {% if field.field.widget.input_type == "checkbox" %}{{ field }} {{ field.label_tag }}{% else %}{{ field.label_tag }} {{ field }}{% endif %}
+        </div>
+      {% endfor %}
+    </fieldset>
+    <div class="submit-row">
+      <input type="submit" value="Importar origens" class="default">
+      <button type="submit" name="step" value="cancel" formnovalidate class="button">Cancelar</button>
+    </div>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}
