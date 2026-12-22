@@ -4,9 +4,7 @@ Admin dos preços ANP de asfaltos:
 - Publicações (planilhas): a situação de cada planilha e os problemas.
   Fora do índice do admin: o envio e a lista dos arquivos ficam em
   Arquivos (core), que leva a esta tela pela coluna Processamento;
-- Produtos: nome, último mês publicado, grafias e materiais SICRO
-  (editáveis);
-- Materiais SICRO ↔ produtos ANP: a correspondência (editável);
+- Produtos ANP: nome, último mês publicado e grafias (editáveis);
 - Preços e Revisões: só consulta;
 - Alíquotas de ICMS: uma por UF, editáveis na lista (UC-11);
 - Origens (refinarias e distribuidoras): cadastro um a um ou importação
@@ -31,7 +29,6 @@ from anp.models import (
     AsphaltOrigin,
     IcmsRate,
     PricePublication,
-    SicroAsphaltMaterial,
     month_label,
 )
 
@@ -43,20 +40,11 @@ class AliasInline(admin.TabularInline):
     extra = 1
 
 
-class SicroInline(admin.TabularInline):
-    model = SicroAsphaltMaterial
-    extra = 0
-
-
 @admin.register(AsphaltProduct)
 class AsphaltProductAdmin(admin.ModelAdmin):
-    list_display = ['name', 'sicro', 'descontinuado', 'precos']
-    search_fields = ['name', 'aliases__normalized_label', 'sicro_materials__sicro_code']
-    inlines = [AliasInline, SicroInline]
-
-    @admin.display(description='SICRO')
-    def sicro(self, obj):
-        return ', '.join(m.sicro_code for m in obj.sicro_materials.all())
+    list_display = ['name', 'descontinuado', 'precos']
+    search_fields = ['name', 'aliases__normalized_label']
+    inlines = [AliasInline]
 
     @admin.display(description='Descontinuado após', ordering='discontinued_after')
     def descontinuado(self, obj):
@@ -66,13 +54,6 @@ class AsphaltProductAdmin(admin.ModelAdmin):
     def precos(self, obj):
         url = reverse('admin:anp_asphaltprice_changelist') + f'?product__id__exact={obj.pk}'
         return format_html('<a href="{}">{}</a>', url, obj.prices.count())
-
-
-@admin.register(SicroAsphaltMaterial)
-class SicroAsphaltMaterialAdmin(admin.ModelAdmin):
-    list_display = ['sicro_code', 'sicro_description', 'sicro_unit', 'product']
-    search_fields = ['sicro_code', 'sicro_description', 'product__name']
-    list_select_related = ['product']
 
 
 @admin_extensions.hide_from_index
@@ -175,14 +156,14 @@ class AsphaltOriginAdmin(admin.ModelAdmin):
     .zip, escolha das colunas com a prévia e gravação numa transação.
     """
 
-    list_display = ['name', 'code', 'kind', 'municipality', 'uf', 'coordenadas', 'materiais', 'source', 'active']
+    list_display = ['name', 'code', 'kind', 'municipality', 'uf', 'coordenadas', 'produtos', 'source', 'active']
     list_filter = ['kind', 'source', 'uf', 'active']
     list_editable = ['active']
     search_fields = ['name', 'code', 'company', 'municipality']
-    filter_horizontal = ['materials']
+    filter_horizontal = ['products']
     fields = [
         'name', 'kind', 'code', 'company', 'municipality', 'uf', ('latitude', 'longitude'),
-        'materials', 'active', 'source', 'notes',
+        'products', 'active', 'source', 'notes',
     ]
     readonly_fields = ['source']
     change_list_template = 'admin/anp/asphaltorigin/change_list.html'
@@ -292,9 +273,9 @@ class AsphaltOriginAdmin(admin.ModelAdmin):
             self.message_user(request, 'Desativadas: ' + '; '.join(summary.deactivated), messages.INFO)
 
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related('materials')
+        return super().get_queryset(request).prefetch_related('products')
 
-    @admin.display(description='Materiais')
-    def materiais(self, obj):
-        codes = [material.sicro_code for material in obj.materials.all()]
-        return ', '.join(codes) if codes else 'todos'
+    @admin.display(description='Produtos ANP')
+    def produtos(self, obj):
+        names = [product.name for product in obj.products.all()]
+        return ', '.join(names) if names else 'todos'
