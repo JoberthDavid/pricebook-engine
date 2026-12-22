@@ -264,6 +264,13 @@ class AsphaltOrigin(models.Model):
         related_name='origins',
         help_text='Nenhum marcado: a origem fornece todos os materiais asfálticos.',
     )
+    products = models.ManyToManyField(
+        AsphaltProduct,
+        verbose_name='Produtos ANP fornecidos',
+        blank=True,
+        related_name='origins',
+        help_text='Nenhum marcado: a origem fornece todos os produtos asfálticos.',
+    )
     active = models.BooleanField(verbose_name='Ativa', default=True)
     notes = models.TextField(verbose_name='Observações', blank=True, default='')
 
