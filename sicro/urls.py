@@ -17,6 +17,7 @@ from sicro.api.viewsets import (
     CompositionViewSet
 )
 from sicro.api.unit_mass import UnitMassViewSet
+from sicro.api.canteiro import CanteiroContainerTypeViewSet, CanteiroInstallationReferenceViewSet
 from sicro.api.optimized_viewsets import (
     CompositionActivityViewSet,
     EquipmentCalculationViewSet,
@@ -27,6 +28,16 @@ from sicro.api.optimized_viewsets import (
 
 
 router = routers.SimpleRouter()
+router.register(
+    r"canteiros/tipos-conteiner",
+    CanteiroContainerTypeViewSet,
+    basename="canteiro-container-type",
+)
+router.register(
+    r"canteiros/instalacoes",
+    CanteiroInstallationReferenceViewSet,
+    basename="canteiro-installation-reference",
+)
 router.register(
     r'arquivos-base',
     SourceFileViewSet,
