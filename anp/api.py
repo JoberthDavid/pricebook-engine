@@ -46,7 +46,6 @@ from anp.models import (
     AsphaltOrigin,
     IcmsRate,
     PricePublication,
-    SicroAsphaltMaterial,
 )
 from core.api import PublicationSerializer
 
@@ -56,19 +55,12 @@ UNIT_FACTORS = {"t": Decimal("1000"), "kg": Decimal("1")}
 # Leitura: token do manifold-api com o scope anp:read.
 AnpRead = read_scope("anp")
 
-class SicroMaterialSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = SicroAsphaltMaterial
-        fields = ["sicro_code", "sicro_description", "sicro_unit"]
-
-
 class AsphaltProductSerializer(serializers.ModelSerializer):
     aliases = serializers.SlugRelatedField(many=True, read_only=True, slug_field="normalized_label")
-    sicro_materials = SicroMaterialSerializer(many=True, read_only=True)
 
     class Meta:
         model = AsphaltProduct
-        fields = ["id", "name", "discontinued_after", "notes", "aliases", "sicro_materials"]
+        fields = ["id", "name", "discontinued_after", "notes", "aliases"]
 
 
 class AsphaltProductViewSet(viewsets.ReadOnlyModelViewSet):
@@ -77,7 +69,7 @@ class AsphaltProductViewSet(viewsets.ReadOnlyModelViewSet):
     filterset_fields = {"name": ["icontains"]}
 
     def get_queryset(self):
-        return AsphaltProduct.objects.prefetch_related("aliases", "sicro_materials").order_by("name")
+        return AsphaltProduct.objects.prefetch_related("aliases").order_by("name")
 
 
 class PeriodFilter(django_filters.FilterSet):
@@ -111,64 +103,6 @@ class AsphaltPriceViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         return AsphaltPrice.objects.select_related("product").order_by("product", "scope", "locality", "month")
-
-
-class SicroPriceSerializer(serializers.Serializer):
-    sicro_code = serializers.CharField()
-    sicro_description = serializers.CharField()
-    sicro_unit = serializers.CharField()
-    price = serializers.SerializerMethodField(help_text="Preço na unidade do SICRO (R$/t para 't').")
-    scope = serializers.CharField()
-    locality = serializers.CharField()
-    month = serializers.DateField()
-    anp_product = serializers.CharField(source="product.name")
-    anp_price_per_kg = serializers.DecimalField(source="price", max_digits=12, decimal_places=6)
-
-    def get_price(self, obj) -> str | None:
-        factor = UNIT_FACTORS.get(obj.sicro_unit)
-        return None if factor is None else f"{(obj.price * factor).quantize(Decimal('0.0001'))}"
-
-
-class SicroPriceFilter(PeriodFilter):
-    sicro_code = django_filters.CharFilter(lookup_expr="iexact")
-
-
-class SicroPriceViewSet(viewsets.ReadOnlyModelViewSet):
-    """Preço ANP com a descrição do SICRO: uma linha por material SICRO, local e mês."""
-
-    permission_classes = [AnpRead]
-    serializer_class = SicroPriceSerializer
-    filterset_class = SicroPriceFilter
-
-    def get_queryset(self):
-        materials = "product__sicro_materials__"
-        return (
-            AsphaltPrice.objects.select_related("product")
-            .annotate(
-                sicro_code=F(materials + "sicro_code"),
-                sicro_description=F(materials + "sicro_description"),
-                sicro_unit=F(materials + "sicro_unit"),
-            )
-            .filter(sicro_code__isnull=False)
-            .order_by("sicro_code", "scope", "locality", "month")
-        )
-
-
-class SicroMaterialListSerializer(serializers.ModelSerializer):
-    anp_product = serializers.CharField(source="product.name", read_only=True)
-
-    class Meta:
-        model = SicroAsphaltMaterial
-        fields = ["id", "sicro_code", "sicro_description", "sicro_unit", "product", "anp_product"]
-
-
-class SicroMaterialViewSet(viewsets.ReadOnlyModelViewSet):
-    permission_classes = [AnpRead]
-    serializer_class = SicroMaterialListSerializer
-    filterset_fields = {"sicro_code": ["exact", "iexact"], "product": ["exact"]}
-
-    def get_queryset(self):
-        return SicroAsphaltMaterial.objects.select_related("product").order_by("sicro_code")
 
 
 class AsphaltPriceRevisionSerializer(serializers.ModelSerializer):
@@ -231,17 +165,17 @@ class IcmsRateViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class AsphaltOriginSerializer(serializers.ModelSerializer):
-    material_codes = serializers.SerializerMethodField(help_text="Códigos SICRO fornecidos; vazio = todos.")
+    product_ids = serializers.SerializerMethodField(help_text="Produtos ANP fornecidos; vazio = todos.")
 
     class Meta:
         model = AsphaltOrigin
         fields = [
             "id", "name", "kind", "code", "company", "municipality", "uf",
-            "latitude", "longitude", "material_codes", "active", "notes",
+            "latitude", "longitude", "product_ids", "active", "notes",
         ]
 
-    def get_material_codes(self, obj) -> list[str]:
-        return sorted(material.sicro_code for material in obj.materials.all())
+    def get_product_ids(self, obj) -> list[int]:
+        return sorted(product.id for product in obj.products.all())
 
 
 class AsphaltOriginViewSet(viewsets.ReadOnlyModelViewSet):
@@ -253,4 +187,4 @@ class AsphaltOriginViewSet(viewsets.ReadOnlyModelViewSet):
     filterset_fields = {"id": ["exact", "in"], "uf": ["exact", "in"], "kind": ["exact", "in"], "active": ["exact"]}
 
     def get_queryset(self):
-        return AsphaltOrigin.objects.prefetch_related("materials").order_by("uf", "municipality", "name")
+        return AsphaltOrigin.objects.prefetch_related("products").order_by("uf", "municipality", "name")
