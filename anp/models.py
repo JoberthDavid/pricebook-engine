@@ -1,4 +1,4 @@
-"""Produtos, grafias, preços, revisões, publicações (a fila), correspondência com o SICRO e ICMS por UF."""
+"""Produtos, grafias, preços, revisões, publicações (a fila) e ICMS por UF."""
 
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -54,30 +54,6 @@ class AsphaltProductAlias(models.Model):
 
     def __str__(self):
         return self.normalized_label
-
-
-class SicroAsphaltMaterial(models.Model):
-    """Material asfáltico do SICRO cujo preço vem da ANP (o SICRO publica esses materiais sem preço)."""
-
-    product = models.ForeignKey(
-        AsphaltProduct, verbose_name='Produto ANP', on_delete=models.CASCADE, related_name='sicro_materials'
-    )
-    sicro_code = models.CharField(verbose_name='Código SICRO', max_length=20, unique=True)
-    sicro_description = models.CharField(verbose_name='Descrição SICRO', max_length=255)
-    sicro_unit = models.CharField(
-        verbose_name='Unidade SICRO',
-        max_length=10,
-        default='t',
-        help_text='O preço da ANP é em R$/kg; para a unidade "t" ele é multiplicado por 1.000.',
-    )
-
-    class Meta:
-        verbose_name = 'Material SICRO'
-        verbose_name_plural = 'Materiais SICRO ↔ produtos ANP'
-        ordering = ['sicro_code']
-
-    def __str__(self):
-        return f'{self.sicro_code} - {self.sicro_description}'
 
 
 class PricePublication(models.Model):
@@ -228,8 +204,8 @@ class AsphaltOrigin(models.Model):
     """Refinaria ou distribuidora de materiais asfálticos (UC-11).
 
     A UF define o preço da ANP e o ICMS usados no preço posto na obra. Sem
-    materiais marcados, a origem fornece todos os materiais SICRO com preço
-    da ANP. Os km de cada origem até a obra ficam no orçamento
+    produtos marcados, a origem fornece todos os produtos asfálticos. Os km
+    de cada origem até a obra ficam no orçamento
     (budget-engine), que guarda o id desta tabela.
     """
 
@@ -257,12 +233,12 @@ class AsphaltOrigin(models.Model):
     latitude = models.DecimalField(verbose_name='Latitude', max_digits=9, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(verbose_name='Longitude', max_digits=9, decimal_places=6, null=True, blank=True)
     source = models.CharField(verbose_name='Origem do cadastro', max_length=20, choices=SOURCES, default=MANUAL)
-    materials = models.ManyToManyField(
-        SicroAsphaltMaterial,
-        verbose_name='Materiais SICRO fornecidos',
+    products = models.ManyToManyField(
+        AsphaltProduct,
+        verbose_name='Produtos ANP fornecidos',
         blank=True,
         related_name='origins',
-        help_text='Nenhum marcado: a origem fornece todos os materiais asfálticos.',
+        help_text='Nenhum marcado: a origem fornece todos os produtos asfálticos.',
     )
     active = models.BooleanField(verbose_name='Ativa', default=True)
     notes = models.TextField(verbose_name='Observações', blank=True, default='')
