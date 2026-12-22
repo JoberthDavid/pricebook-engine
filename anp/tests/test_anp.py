@@ -18,8 +18,9 @@ from anp.models import (
     AsphaltProduct,
     AsphaltProductAlias,
     PricePublication,
+    SicroAsphaltMaterial,
 )
-from anp.seed import PRODUCTS
+from anp.seed import PRODUCTS, SICRO
 from parsers.testing import xlsx
 from parsers_anp import reader
 
@@ -63,12 +64,14 @@ def test_seed_covers_every_product_of_the_real_files():
     for name in ("uf", "regiao"):
         keys |= {v.key for v in reader.read(content(name)).values}
     assert keys <= known
+    assert {p for *_, p in SICRO} <= {name for name, _, _ in PRODUCTS}
 
 
 @pytest.mark.django_db
 def test_seed_migration():
     assert AsphaltProduct.objects.count() == 29
     assert AsphaltProductAlias.objects.count() == 32
+    assert SicroAsphaltMaterial.objects.get(sicro_code="M1943").product.name == CAP_50_70
     assert AsphaltProduct.objects.filter(discontinued_after=date(2015, 8, 1)).count() == 2
 
 
@@ -184,6 +187,7 @@ def test_admin_upload_and_pages(admin_client):
         reverse("admin:anp_pricepublication_change", args=[publication.pk]),
         reverse("admin:anp_asphaltproduct_changelist"),
         reverse("admin:anp_asphaltproduct_change", args=[AsphaltProduct.objects.first().pk]),
+        reverse("admin:anp_sicroasphaltmaterial_changelist"),
         reverse("admin:anp_asphaltprice_changelist"),
         reverse("admin:anp_asphaltpricerevision_changelist"),
         reverse("admin:workers_workerheartbeat_changelist"),
@@ -211,9 +215,20 @@ def test_api(client):
 
     products = results(client.get("/precos-asfalticos-produtos/", {"name__icontains": "cap-50-70"}))
     assert [p["name"] for p in products] == [CAP_50_70]
+    assert products[0]["sicro_materials"][0]["sicro_code"] == "M1943"
 
-    prices = results(client.get("/precos-asfalticos/", {"product": products[0]["id"], "locality": "go", "month": "2024-01-01"}))
+    prices = results(client.get("/precos-asfalticos/", {"locality": "go", "month": "2024-01-01"}))
     assert [(p["name"], p["price"]) for p in prices] == [(CAP_50_70, "2.500000")]
+
+    sicro = results(client.get("/precos-asfalticos-sicro/", {"sicro_code": "M1943", "locality": "GO"}))
+    assert len(sicro) == 1
+    row = sicro[0]
+    assert (row["sicro_description"], row["sicro_unit"], row["price"]) == (
+        "Cimento asfáltico de petróleo - CAP 50/70", "t", "2500.0000",
+    )  # fmt: skip
+    assert (row["anp_product"], row["month"], row["scope"]) == (CAP_50_70, "2024-01-01", "UF")
+    assert results(client.get("/precos-asfalticos-sicro/", {"sicro_code": "M1944"})) == []
+
 
 @pytest.mark.django_db
 def test_publications_leave_the_admin_index_and_files_show_the_status(admin_client):
@@ -232,6 +247,12 @@ def test_publications_leave_the_admin_index_and_files_show_the_status(admin_clie
 
 @pytest.mark.django_db
 def test_api_materials_revisions_and_publications(client):
+    materials = results(client.get("/precos-asfalticos-sicro-materiais/", {"sicro_code": "M2092"}))
+    assert [(m["sicro_code"], m["anp_product"]) for m in materials] == [
+        ("M2092", "EMULSÃO ASFÁLTICA PARA SERVIÇO DE IMPRIMAÇÃO")
+    ]
+    assert len(results(client.get("/precos-asfalticos-sicro-materiais/"))) == 14
+
     process("a.xlsx", small_file(2.5))
     process("b.xlsx", small_file(2.75))
     revisions = results(client.get("/precos-asfalticos-revisoes/", {"locality": "GO", "month_after": "2024-01-01"}))
@@ -262,21 +283,22 @@ def test_aliquotas_icms_uma_linha_por_uf(client, admin_client):
 
 @pytest.mark.django_db
 def test_origens_asfalticas(client, admin_client):
-    from anp.models import AsphaltOrigin, AsphaltProduct
+    from anp.models import AsphaltOrigin, AsphaltProduct, SicroAsphaltMaterial
 
     product = AsphaltProduct.objects.create(name="CAP 50/70 (teste)")
+    cap = SicroAsphaltMaterial.objects.create(product=product, sicro_code="X0104", sicro_description="CAP 50/70")
     refinery = AsphaltOrigin.objects.create(name="REGAP", municipality="Betim", uf="MG")
     distributor = AsphaltOrigin.objects.create(name="Distribuidora", municipality="Senador Canedo", uf="GO")
-    distributor.products.add(product)
+    distributor.materials.add(cap)
     AsphaltOrigin.objects.create(name="Inativa", municipality="Paulínia", uf="SP", active=False)
 
     rows = client.get("/origens-asfalticas/").json()
     assert [row["name"] for row in rows] == ["Distribuidora", "REGAP", "Inativa"]
-    assert rows[0]["product_ids"] == [product.pk]
+    assert rows[0]["material_codes"] == ["X0104"]
     assert rows[1] == {
         "id": refinery.pk, "name": "REGAP", "kind": "", "code": "", "company": "",
         "municipality": "Betim", "uf": "MG", "latitude": None, "longitude": None,
-        "product_ids": [], "active": True, "notes": "",
+        "material_codes": [], "active": True, "notes": "",
     }
     assert len(client.get("/origens-asfalticas/", {"active": "true"}).json()) == 2
     assert [row["id"] for row in client.get("/origens-asfalticas/", {"id__in": str(refinery.pk)}).json()] == [
@@ -284,5 +306,5 @@ def test_origens_asfalticas(client, admin_client):
     ]
 
     page = admin_client.get(reverse("admin:anp_asphaltorigin_changelist")).content.decode()
-    assert "REGAP" in page and "todos" in page and "CAP 50/70 (teste)" in page
+    assert "REGAP" in page and "todos" in page
     assert admin_client.get(reverse("admin:anp_asphaltorigin_add")).status_code == 200

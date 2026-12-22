@@ -71,3 +71,24 @@ PRODUCTS = [
     ("EMULSÕES ASFÁLTICAS RR-1C", None, ["EMULSOES ASFALTICAS RR 1C"]),
     ("EMULSÕES ASFÁLTICAS RR-2C", None, ["EMULSOES ASFALTICAS RR 2C"]),
 ]
+
+# Materiais asfálticos do SICRO (relatório de materiais, DF jul/2023) que
+# têm produto equivalente na ANP: (código, descrição, unidade, produto ANP).
+# Sem equivalente claro e por isso fora daqui: M1952 (CAP 150/200-E, a
+# ANP não publica) e M3228 (CAP 50/70 com 15% de borracha: AB8 ou AB22?).
+SICRO = [
+    ("M0104", "Asfalto diluído de petróleo - CM-30", "t", "ASFALTOS DILUÍDOS CM-30"),
+    ("M1943", "Cimento asfáltico de petróleo - CAP 50/70", "t", "CIMENTOS ASFÁLTICOS CAP-50-70"),
+    ("M1944", "Cimento asfáltico de petróleo - CAP 150/200", "t", "CIMENTOS ASFÁLTICOS CAP-150-200"),
+    ("M1945", "Cimento asfáltico de petróleo - CAP 85/100", "t", "CIMENTOS ASFÁLTICOS CAP-85-100"),
+    ("M1946", "Emulsão asfáltica - RR-1C", "t", "EMULSÕES ASFÁLTICAS RR-1C"),
+    ("M1947", "Emulsão asfáltica - RM-1C", "t", "EMULSÕES ASFÁLTICAS RM-1C"),
+    ("M1949", "Emulsão asfáltica - RL-1C", "t", "EMULSÕES ASFÁLTICAS RL-1C"),
+    ("M1950", "Emulsão asfáltica com polímero - RC-1C-E", "t", "EMULSÕES ASF. MOD. POR POLÍMEROS RC1C-E"),
+    ("M1955", "Cimento asfáltico de petróleo com polímero - CAP 55/75-E", "t", "CAP MODIFICADO POR POLÍMERO 55-75-E"),
+    ("M1956", "Emulsão asfáltica com polímero - RR-2C-E", "t", "EMULSÕES ASF. MOD. POR POLÍMEROS RR2C-E"),
+    ("M1958", "Emulsão asfáltica com polímero - RM-1C-E", "t", "EMULSÕES ASF. MOD. POR POLÍMEROS RM1C-E"),
+    ("M2092", "Emulsão asfáltica para imprimação", "t", "EMULSÃO ASFÁLTICA PARA SERVIÇO DE IMPRIMAÇÃO"),
+    ("M2097", "Emulsão asfáltica - RR-2C", "t", "EMULSÕES ASFÁLTICAS RR-2C"),
+    ("M3900", "Emulsão asfáltica com polímero - RR-1C-E", "t", "EMULSÕES ASF. MOD. POR POLÍMEROS RR1C-E"),
+]

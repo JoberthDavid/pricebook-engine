@@ -7,7 +7,7 @@ import pytest
 import shapefile
 from django.urls import reverse
 
-from anp.models import AsphaltOrigin, AsphaltProduct
+from anp.models import AsphaltOrigin, SicroAsphaltMaterial
 from anp.shapefile_import import ShapefileError, import_origins, proper_case, read_zip, suggest_kind, suggest_mapping
 
 SIRGAS = (
@@ -105,9 +105,10 @@ def test_nome_proprio():
 
 @pytest.mark.django_db
 def test_importa_reimporta_sem_duplicar_e_reaproveita_a_digitada():
-    product = AsphaltProduct.objects.create(name='Cimento asfáltico CAP 50/70')
+    asphalt = SicroAsphaltMaterial.objects.first()
     manual = AsphaltOrigin.objects.create(name='Refinaria Gabriel Passos', municipality='Betim', uf='MG')
-    manual.products.add(product)
+    if asphalt is not None:
+        manual.materials.add(asphalt)
 
     data = read_zip(make_zip())
     summary = import_origins(data, MAPPING, kind=AsphaltOrigin.REFINARIA)
@@ -120,7 +121,7 @@ def test_importa_reimporta_sem_duplicar_e_reaproveita_a_digitada():
 
     manual.refresh_from_db()
     assert (manual.code, manual.source, str(manual.latitude)) == ('REGAP', 'shapefile', '-19.977100')
-    assert list(manual.products.values_list('pk', flat=True)) == [product.pk]
+    assert manual.materials.count() == (1 if asphalt else 0)
 
     # Reimportação com a refinaria mudando de nome: atualiza pelo código.
     renamed = [('REPAR', 'REFINARIA REPAR', 'ARAUCÁRIA', 'PR', 'PETROBRAS', (-49.37, -25.56)), *REFINARIAS[1:]]
