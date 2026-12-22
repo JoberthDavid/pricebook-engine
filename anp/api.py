@@ -31,10 +31,7 @@ worker, ao processar as planilhas enviadas pelo admin (anp.jobs).
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 import django_filters
-from django.db.models import F
 from rest_framework import serializers, viewsets
 
 from security.permissions import read_scope
@@ -48,9 +45,6 @@ from anp.models import (
     PricePublication,
 )
 from core.api import PublicationSerializer
-
-UNIT_FACTORS = {"t": Decimal("1000"), "kg": Decimal("1")}
-
 
 # Leitura: token do manifold-api com o scope anp:read.
 AnpRead = read_scope("anp")
