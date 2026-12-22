@@ -1,13 +1,11 @@
 from rest_framework import serializers
-from rest_framework.permissions import BasePermission, SAFE_METHODS
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
 from security.permissions import read_scope
 from sicro.models import CanteiroContainerType, CanteiroInstallationReference
 
 
-class SicroRead(read_scope("sicro")):
-    pass
+SicroRead = read_scope("sicro")
 
 
 class CanteiroContainerTypeSerializer(serializers.ModelSerializer):
