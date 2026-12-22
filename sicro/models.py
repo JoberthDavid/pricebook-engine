@@ -711,3 +711,50 @@ class TransportItem(models.Model):
     
     def __str__(self):
         return str(self.composition.generic_item.code) + ' - ' + str(self.generic_item) + ' - ' + str(self.generic_description)
+
+
+class CanteiroContainerType(models.Model):
+    """Tipo de contêiner de referência para instalações de canteiro."""
+
+    code = models.CharField(max_length=16, unique=True)
+    description = models.CharField(max_length=200)
+    length_m = models.DecimalField(max_digits=7, decimal_places=2)
+    width_m = models.DecimalField(max_digits=7, decimal_places=2)
+    unit_area_m2 = models.DecimalField(max_digits=8, decimal_places=3)
+    reference = models.CharField(max_length=160, default="SICRO V06 — Canteiro de obras")
+
+    class Meta:
+        db_table = "sicro_canteiro_container_types"
+        ordering = ["code"]
+
+    def __str__(self):
+        return f"{self.code} — {self.description}"
+
+
+class CanteiroInstallationReference(models.Model):
+    """Finalidade prevista e seu tipo de contêiner por natureza de canteiro."""
+
+    class Nature(models.TextChoices):
+        ROAD_MAINTENANCE = "ROAD_MAINTENANCE", "Conservação rodoviária"
+
+    nature = models.CharField(max_length=32, choices=Nature.choices)
+    code = models.CharField(max_length=32)
+    name = models.CharField(max_length=160)
+    container_type = models.ForeignKey(
+        CanteiroContainerType,
+        on_delete=models.PROTECT,
+        related_name="installation_references",
+    )
+    position = models.PositiveSmallIntegerField(default=0)
+    reference = models.CharField(max_length=160, default="SICRO V06 — Canteiro de obras")
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "sicro_canteiro_installations"
+        ordering = ["nature", "position", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["nature", "code"], name="unique_canteiro_installation_nature_code"),
+        ]
+
+    def __str__(self):
+        return f"{self.name} — {self.container_type.code}"
