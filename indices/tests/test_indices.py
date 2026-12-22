@@ -296,5 +296,5 @@ def test_api_revisions_and_publications(client):
 def test_api_root_lists_every_app(client):
     root = client.get("/", HTTP_ACCEPT="application/json").json()
     for name in ("arquivos-base", "validacoes-composicoes", "indices-reajustamento-publicacoes",
-                 "precos-asfalticos-sicro-materiais"):  # fmt: skip
+                 "precos-asfalticos-produtos"):  # fmt: skip
         assert name in root
