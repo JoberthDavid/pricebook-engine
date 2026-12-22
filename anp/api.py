@@ -1,10 +1,7 @@
 """
 Leitura dos preços ANP de produtos asfálticos.
 
-    GET /precos-asfalticos-produtos/   produtos, com as grafias e os materiais SICRO
-    GET /precos-asfalticos-sicro-materiais/
-                                       a correspondência material SICRO ↔ produto ANP
-                                       (filtros: sicro_code, product)
+    GET /precos-asfalticos-produtos/   produtos ANP e grafias (filtro: name__icontains)
     GET /precos-asfalticos-revisoes/   preços que uma planilha posterior mudou (filtros:
                                        product, scope, locality e os de mês)
     GET /precos-asfalticos-publicacoes/
@@ -12,16 +9,11 @@ Leitura dos preços ANP de produtos asfálticos.
                                        contagens, resumo e problemas (filtros: status, scope)
     GET /precos-asfalticos/            preços da ANP em R$/kg (filtros: product, name, scope,
                                        locality, month, month_after, month_before)
-    GET /origens-asfalticas/           refinarias e distribuidoras (admin): UF, materiais SICRO
-                                       fornecidos (vazio = todos), ativa (filtros: id, id__in,
-                                       uf, uf__in, active)
+    GET /origens-asfalticas/           refinarias e distribuidoras: UF, produtos fornecidos
+                                       (vazio = todos), ativa (filtros: id, id__in, uf, uf__in, active)
     GET /aliquotas-icms/               alíquota de ICMS (%) de cada UF, para o preço posto na
                                        obra dos materiais asfálticos (filtro: uf); sem alíquota
                                        informada, rate vem null
-    GET /precos-asfalticos-sicro/      os mesmos preços pela descrição do SICRO, na unidade do
-                                       SICRO (R$/t): um registro por material SICRO, local e mês
-                                       (filtros: sicro_code, scope, locality, month, month_after,
-                                       month_before)
 
 scope: UF ou RG (região). locality: sigla da UF, ou N, NE, CO, SE, S e BR
 (Brasil). Meses como 2025-03-01. Preços sem ICMS, PIS/Pasep e Cofins,
