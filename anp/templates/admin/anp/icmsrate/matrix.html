@@ -1,0 +1,68 @@
+{% extends "admin/base_site.html" %}
+{% load l10n %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  .icms-matrix { border-collapse: collapse; font-size: 12px; }
+  .icms-matrix th, .icms-matrix td { border: 1px solid var(--hairline-color, #ddd); padding: 2px; text-align: center; }
+  .icms-matrix thead th, .icms-matrix tbody th { background: var(--darkened-bg, #f3f3f3); font-weight: 600; }
+  .icms-matrix td.internal { background: #dbeafe; font-weight: 700; }
+  .icms-matrix input { width: 3.2em; text-align: center; padding: 2px; }
+  .icms-matrix td.internal input { font-weight: 700; }
+  .icms-legend { margin: 8px 0 12px; }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Início</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url 'admin:anp_icmsrate_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; Matriz
+</div>
+{% endblock %}
+
+{% block content %}
+<p class="icms-legend">
+  Origem nas linhas, destino nas colunas, em %. Na diagonal (destacada), a alíquota interna da UF; nas demais
+  células, a interestadual. O budget-engine usa a célula da UF da refinaria ou distribuidora para a UF da obra.
+  Célula vazia: alíquota não informada.
+</p>
+{% if errors %}
+  <ul class="errorlist">{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+{% endif %}
+<form method="post">
+  {% csrf_token %}
+  <div style="overflow-x: auto">
+    <table class="icms-matrix">
+      <thead>
+        <tr>
+          <th>Origem ↓ / Destino →</th>
+          {% for uf in ufs %}<th scope="col">{{ uf }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <th scope="row">{{ row.origin }}</th>
+            {% for cell in row.cells %}
+              <td class="{% if cell.internal %}internal{% endif %}" title="{{ row.origin }} → {{ cell.destination }}">
+                {% if editable %}
+                  <input type="text" inputmode="decimal" name="{{ cell.name }}"
+                         aria-label="ICMS {{ row.origin }} para {{ cell.destination }}"
+                         value="{% if cell.edge.rate is not None %}{{ cell.edge.rate|floatformat:"-2"|unlocalize }}{% endif %}">
+                {% else %}
+                  {% if cell.edge.rate is not None %}{{ cell.edge.rate|floatformat:"-2" }}{% else %}—{% endif %}
+                {% endif %}
+              </td>
+            {% endfor %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if editable %}
+    <div class="submit-row"><input type="submit" class="default" value="Gravar alterações"></div>
+  {% endif %}
+</form>
+{% endblock %}

@@ -15,9 +15,11 @@ Leitura dos preços ANP de produtos asfálticos.
     GET /origens-asfalticas/           refinarias e distribuidoras (admin): UF, materiais SICRO
                                        fornecidos (vazio = todos), ativa (filtros: id, id__in,
                                        uf, uf__in, active)
-    GET /aliquotas-icms/               alíquota de ICMS (%) de cada UF, para o preço posto na
-                                       obra dos materiais asfálticos (filtro: uf); sem alíquota
-                                       informada, rate vem null
+    GET /aliquotas-icms-interestaduais/ grafo do ICMS: alíquota (%) de cada par origem →
+                                       destino (27 × 27 UFs; filtros: origin_uf, destination_uf);
+                                       internal = origem igual ao destino; sem alíquota, rate null
+    GET /aliquotas-icms/               alíquota interna (%) de cada UF, a diagonal do grafo
+                                       (filtro: uf)
     GET /precos-asfalticos-sicro/      os mesmos preços pela descrição do SICRO, na unidade do
                                        SICRO (R$/t): um registro por material SICRO, local e mês
                                        (filtros: sicro_code, scope, locality, month, month_after,
@@ -212,22 +214,58 @@ class PricePublicationViewSet(viewsets.ReadOnlyModelViewSet):
         return PricePublication.objects.select_related("upload").order_by("-pk")
 
 
+class IcmsRouteSerializer(serializers.ModelSerializer):
+    internal = serializers.BooleanField(read_only=True, help_text="Origem = destino (alíquota interna).")
+
+    class Meta:
+        model = IcmsRate
+        fields = ["origin_uf", "destination_uf", "internal", "rate", "notes", "updated_at"]
+
+
+class IcmsRouteViewSet(viewsets.ReadOnlyModelViewSet):
+    """Grafo do ICMS: uma aresta por par de UFs (729 linhas; sem paginação)."""
+
+    permission_classes = [AnpRead]
+    serializer_class = IcmsRouteSerializer
+    pagination_class = None
+    filterset_fields = {
+        "origin_uf": ["exact", "iexact", "in"],
+        "destination_uf": ["exact", "iexact", "in"],
+    }
+
+    def get_queryset(self):
+        return IcmsRate.objects.order_by("origin_uf", "destination_uf")
+
+
 class IcmsRateSerializer(serializers.ModelSerializer):
+    uf = serializers.CharField(source="origin_uf", read_only=True)
+
     class Meta:
         model = IcmsRate
         fields = ["uf", "rate", "notes", "updated_at"]
 
 
 class IcmsRateViewSet(viewsets.ReadOnlyModelViewSet):
-    """Alíquota de ICMS por UF (27 linhas; sem paginação)."""
+    """Alíquota interna de cada UF: a diagonal do grafo (27 linhas; sem paginação).
+
+    Mantida para quem ainda lê o ICMS por UF; o grafo completo está em
+    /aliquotas-icms-interestaduais/.
+    """
 
     permission_classes = [AnpRead]
     serializer_class = IcmsRateSerializer
     pagination_class = None
-    filterset_fields = {"uf": ["exact", "iexact", "in"]}
+    filterset_fields = {"origin_uf": ["exact", "in"]}
 
     def get_queryset(self):
-        return IcmsRate.objects.order_by("uf")
+        queryset = IcmsRate.objects.filter(origin_uf=F("destination_uf")).order_by("origin_uf")
+        # Compatível com o filtro antigo (?uf=GO, ?uf__in=GO,BA).
+        params = self.request.query_params
+        if params.get("uf"):
+            queryset = queryset.filter(origin_uf__iexact=params["uf"])
+        if params.get("uf__in"):
+            queryset = queryset.filter(origin_uf__in=[uf.strip().upper() for uf in params["uf__in"].split(",")])
+        return queryset
 
 
 class AsphaltOriginSerializer(serializers.ModelSerializer):

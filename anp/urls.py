@@ -6,6 +6,7 @@ from anp.api import (
     AsphaltPriceViewSet,
     AsphaltProductViewSet,
     IcmsRateViewSet,
+    IcmsRouteViewSet,
     PricePublicationViewSet,
     SicroMaterialViewSet,
     SicroPriceViewSet,
@@ -13,6 +14,7 @@ from anp.api import (
 
 router = SimpleRouter()
 router.register(r"origens-asfalticas", AsphaltOriginViewSet, basename="AsphaltOrigin")
+router.register(r"aliquotas-icms-interestaduais", IcmsRouteViewSet, basename="IcmsRoute")
 router.register(r"aliquotas-icms", IcmsRateViewSet, basename="IcmsRate")
 router.register(r"precos-asfalticos-produtos", AsphaltProductViewSet, basename="AsphaltProduct")
 router.register(r"precos-asfalticos-sicro-materiais", SicroMaterialViewSet, basename="SicroAsphaltMaterial")

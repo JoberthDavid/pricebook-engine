@@ -172,6 +172,10 @@ Leitura:
 - `GET /precos-asfalticos-sicro-materiais/`: a correspondência material SICRO ↔ produto ANP (filtros `sicro_code`, `product`);
 - `GET /precos-asfalticos-revisoes/`: preços que uma planilha posterior mudou;
 - `GET /precos-asfalticos-publicacoes/`: as planilhas recebidas (filtros `status`, `scope`).
+- `GET /aliquotas-icms-interestaduais/`: o grafo do ICMS, uma aresta por par de UFs (27 × 27): `origin_uf`, `destination_uf`, `internal` (origem = destino), `rate` (%) e `notes` (filtros `origin_uf`, `destination_uf`);
+- `GET /aliquotas-icms/`: a alíquota interna de cada UF (a diagonal do grafo; filtro `uf`).
+
+**ICMS (grafo origem → destino).** Os vértices são as UFs; a aresta origem → destino tem a alíquota da operação: na diagonal, a interna da UF; fora dela, a interestadual — 7% do Sul e do Sudeste (exceto o Espírito Santo) para o Norte, o Nordeste, o Centro-Oeste e o Espírito Santo, e 12% nas demais. A migration `anp/0006` grava essa tabela de referência (`anp/icms_reference.py`); no admin, **Alíquotas de ICMS** edita na lista (filtros por origem e destino) ou em **Ver matriz**, com a origem nas linhas e o destino nas colunas. O budget-engine usa a aresta da UF da refinaria ou distribuidora para a UF da obra.
 
 A página inicial da API (`/`) lista as rotas de todos os apps.
 

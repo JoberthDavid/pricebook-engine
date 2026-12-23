@@ -195,14 +195,18 @@ class AsphaltPriceRevision(models.Model):
 
 
 class IcmsRate(models.Model):
-    """Alíquota de ICMS dos materiais asfálticos por UF de origem (UC-11).
+    """Grafo do ICMS dos materiais asfálticos: uma aresta por par de UFs (UC-11).
 
-    O preço da ANP vem sem ICMS; o budget-engine soma o ICMS "por dentro"
-    (preço ÷ (1 − alíquota)) pela UF da refinaria ou distribuidora. Uma
-    linha por UF; sem alíquota, o cálculo da origem avisa que falta.
+    Os vértices são as 27 UFs; a aresta origem → destino tem a alíquota (%)
+    da operação: interna quando origem = destino (a diagonal), interestadual
+    (7% ou 12%) nos demais. O budget-engine usa a aresta da UF da origem do
+    material (refinaria ou distribuidora) para a UF da obra e soma o ICMS
+    "por dentro". 27 × 27 = 729 linhas, criadas pela migration com a tabela
+    de referência; sem alíquota, o cálculo da origem avisa que falta.
     """
 
-    uf = models.CharField(verbose_name='UF', max_length=2, unique=True, choices=UF)
+    origin_uf = models.CharField(verbose_name='UF de origem', max_length=2, choices=UF)
+    destination_uf = models.CharField(verbose_name='UF de destino', max_length=2, choices=UF)
     rate = models.DecimalField(
         verbose_name='Alíquota (%)',
         max_digits=7,
@@ -210,18 +214,25 @@ class IcmsRate(models.Model):
         null=True,
         blank=True,
         validators=[MinValueValidator(0), MaxValueValidator(100)],
-        help_text='Percentual, por exemplo 19 ou 20,5. Vazio: ainda não informada.',
+        help_text='Percentual, por exemplo 12 ou 20,5. Vazio: ainda não informada.',
     )
     notes = models.CharField(verbose_name='Fonte / observação', max_length=255, blank=True, default='')
     updated_at = models.DateTimeField(verbose_name='Atualizado em', auto_now=True)
 
     class Meta:
-        verbose_name = 'Alíquota de ICMS'
-        verbose_name_plural = 'Alíquotas de ICMS (materiais asfálticos)'
-        ordering = ['uf']
+        verbose_name = 'Alíquota de ICMS (origem → destino)'
+        verbose_name_plural = 'Alíquotas de ICMS (grafo origem → destino)'
+        ordering = ['origin_uf', 'destination_uf']
+        constraints = [
+            models.UniqueConstraint(fields=['origin_uf', 'destination_uf'], name='anp_icms_unique_route'),
+        ]
+
+    @property
+    def internal(self) -> bool:
+        return self.origin_uf == self.destination_uf
 
     def __str__(self):
-        return f'{self.uf}: {self.rate if self.rate is not None else "—"}%'
+        return f'{self.origin_uf} → {self.destination_uf}: {self.rate if self.rate is not None else "—"}%'
 
 
 class AsphaltOrigin(models.Model):

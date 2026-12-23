@@ -266,19 +266,57 @@ def test_api_materials_revisions_and_publications(client):
 
 
 @pytest.mark.django_db
-def test_aliquotas_icms_uma_linha_por_uf(client, admin_client):
+def test_grafo_do_icms_segue_a_tabela_de_referencia(client):
+    edges = client.get("/aliquotas-icms-interestaduais/").json()
+    assert len(edges) == 27 * 27
+    rate = {(edge["origin_uf"], edge["destination_uf"]): Decimal(edge["rate"]) for edge in edges}
+    # Diagonal: alíquota interna.
+    assert (rate["GO", "GO"], rate["BA", "BA"], rate["MA", "MA"], rate["PR", "PR"]) == (19, Decimal("20.5"), 23, Decimal("19.5"))
+    # Sul e Sudeste (exceto ES) para N, NE, CO e ES: 7%; entre eles: 12%.
+    assert (rate["SP", "GO"], rate["MG", "ES"], rate["RS", "BA"]) == (7, 7, 7)
+    assert (rate["SP", "RJ"], rate["PR", "MG"], rate["SC", "RS"]) == (12, 12, 12)
+    # Das demais UFs: 12%, inclusive para o Sul e o Sudeste.
+    assert (rate["GO", "SP"], rate["ES", "BA"], rate["BA", "GO"], rate["AM", "RS"]) == (12, 12, 12, 12)
+    internal = [edge for edge in edges if edge["internal"]]
+    assert len(internal) == 27 and all(edge["origin_uf"] == edge["destination_uf"] for edge in internal)
+
+    one = client.get("/aliquotas-icms-interestaduais/", {"origin_uf": "SP", "destination_uf": "DF"}).json()
+    assert [(edge["origin_uf"], edge["destination_uf"], edge["rate"]) for edge in one] == [("SP", "DF", "7.0000")]
+
+
+@pytest.mark.django_db
+def test_aliquotas_icms_por_uf_sao_a_diagonal(client):
     from anp.models import IcmsRate
 
     rows = client.get("/aliquotas-icms/").json()
     assert len(rows) == 27
-    assert rows[0] == {"uf": "AC", "rate": None, "notes": "", "updated_at": rows[0]["updated_at"]}
+    assert (rows[0]["uf"], rows[0]["rate"]) == ("AC", "19.0000")
+    IcmsRate.objects.filter(origin_uf="GO", destination_uf="GO").update(rate=Decimal("19.5"))
+    assert client.get("/aliquotas-icms/", {"uf__in": "GO,BA"}).json()[1] == {
+        **client.get("/aliquotas-icms/", {"uf": "GO"}).json()[0], "uf": "GO", "rate": "19.5000",
+    }
 
-    IcmsRate.objects.filter(uf="GO").update(rate=Decimal("19"))
-    assert client.get("/aliquotas-icms/", {"uf__in": "GO,BA"}).json()[1]["rate"] == "19.0000"
-    # O admin edita na lista, sem incluir nem apagar UFs.
+
+@pytest.mark.django_db
+def test_admin_do_icms_lista_e_matriz(admin_client):
+    from anp.models import IcmsRate
+
     page = admin_client.get(reverse("admin:anp_icmsrate_changelist")).content.decode()
-    assert 'name="form-0-rate"' in page
+    assert 'name="form-0-rate"' in page and "Ver matriz" in page
     assert admin_client.get(reverse("admin:anp_icmsrate_add")).status_code == 403
+
+    matrix = admin_client.get(reverse("admin:anp_icmsrate_matrix")).content.decode()
+    assert matrix.count('name="r_') == 27 * 27
+    assert 'name="r_SP_GO"' in matrix
+
+    response = admin_client.post(reverse("admin:anp_icmsrate_matrix"), {"r_SP_GO": "4", "r_GO_GO": "19"})
+    assert response.status_code == 302
+    assert IcmsRate.objects.get(origin_uf="SP", destination_uf="GO").rate == 4
+    # Valor inválido: nada muda e a matriz mostra o erro.
+    response = admin_client.post(reverse("admin:anp_icmsrate_matrix"), {"r_SP_GO": "abc", "r_SP_DF": "150"})
+    assert response.status_code == 200
+    assert "não é número" in response.content.decode() and "de 0 a 100" in response.content.decode()
+    assert IcmsRate.objects.get(origin_uf="SP", destination_uf="GO").rate == 4
 
 
 @pytest.mark.django_db

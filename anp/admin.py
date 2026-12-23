@@ -8,10 +8,13 @@ Admin dos preços ANP de asfaltos:
   (editáveis);
 - Materiais SICRO ↔ produtos ANP: a correspondência (editável);
 - Preços e Revisões: só consulta;
-- Alíquotas de ICMS: uma por UF, editáveis na lista (UC-11);
+- Alíquotas de ICMS: grafo origem → destino (27 × 27 UFs), editável na
+  lista ou na matriz (UC-11);
 - Origens (refinarias e distribuidoras): cadastro um a um ou importação
   de shapefile em .zip (UC18).
 """
+
+from decimal import Decimal, InvalidOperation
 
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
@@ -21,7 +24,7 @@ from django.urls import path, reverse
 from django.utils.html import format_html, format_html_join
 
 from core import admin_extensions
-from anp import jobs, shapefile_import
+from anp import icms_reference, jobs, shapefile_import
 from anp.forms import ShapefileMappingForm, ShapefileUploadForm
 from anp.models import (
     AsphaltPrice,
@@ -152,19 +155,95 @@ class AsphaltPriceRevisionAdmin(ReadOnlyAdmin):
 
 @admin.register(IcmsRate)
 class IcmsRateAdmin(admin.ModelAdmin):
-    """Uma linha por UF (criadas pela migration): só a alíquota e a fonte mudam."""
+    """Grafo do ICMS: uma aresta por par de UFs (criadas pela migration).
 
-    list_display = ['uf', 'rate', 'notes', 'updated_at']
+    Só a alíquota e a fonte mudam: na lista (filtros por origem e destino)
+    ou na matriz, que mostra o grafo como a tabela de referência (origem nas
+    linhas, destino nas colunas, alíquota interna na diagonal).
+    """
+
+    list_display = ['origin_uf', 'destination_uf', 'tipo', 'rate', 'notes', 'updated_at']
     list_editable = ['rate', 'notes']
-    list_per_page = 50
-    readonly_fields = ['uf', 'updated_at']
-    fields = ['uf', 'rate', 'notes', 'updated_at']
+    list_filter = ['origin_uf', 'destination_uf']
+    list_per_page = 100
+    readonly_fields = ['origin_uf', 'destination_uf', 'updated_at']
+    fields = ['origin_uf', 'destination_uf', 'rate', 'notes', 'updated_at']
+    change_list_template = 'admin/anp/icmsrate/change_list.html'
+
+    @admin.display(description='Operação')
+    def tipo(self, obj):
+        return 'Interna' if obj.internal else 'Interestadual'
 
     def has_add_permission(self, request):
         return False
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+    def get_urls(self):
+        custom = [
+            path('matriz/', self.admin_site.admin_view(self.matrix_view), name='anp_icmsrate_matrix'),
+        ]
+        return custom + super().get_urls()
+
+    def matrix_view(self, request):
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        editable = self.has_change_permission(request)
+        edges = {(edge.origin_uf, edge.destination_uf): edge for edge in IcmsRate.objects.all()}
+        ufs = icms_reference.UFS
+        errors = []
+        if request.method == 'POST':
+            if not editable:
+                raise PermissionDenied
+            changed = []
+            for (origin, destination), edge in edges.items():
+                key = f'r_{origin}_{destination}'
+                if key not in request.POST:
+                    continue
+                text = request.POST[key].strip().replace(',', '.')
+                try:
+                    value = Decimal(text) if text else None
+                except InvalidOperation:
+                    value = None
+                    errors.append(f'{origin} → {destination}: "{request.POST[key]}" não é número.')
+                    continue
+                if value is not None and not (0 <= value <= 100):
+                    errors.append(f'{origin} → {destination}: a alíquota vai de 0 a 100.')
+                    continue
+                if value != edge.rate:
+                    edge.rate = value
+                    changed.append(edge)
+            if not errors:
+                for edge in changed:
+                    edge.save(update_fields=['rate', 'updated_at'])
+                messages.success(request, f'{len(changed)} alíquota(s) alterada(s).')
+                return redirect('admin:anp_icmsrate_matrix')
+        rows = [
+            {
+                'origin': origin,
+                'cells': [
+                    {
+                        'destination': destination,
+                        'edge': edges.get((origin, destination)),
+                        'name': f'r_{origin}_{destination}',
+                        'internal': origin == destination,
+                    }
+                    for destination in ufs
+                ],
+            }
+            for origin in ufs
+        ]
+        context = {
+            **self.admin_site.each_context(request),
+            'opts': self.model._meta,
+            'title': 'ICMS: matriz origem × destino',
+            'ufs': ufs,
+            'rows': rows,
+            'editable': editable,
+            'errors': errors,
+        }
+        return TemplateResponse(request, 'admin/anp/icmsrate/matrix.html', context)
 
 
 @admin.register(AsphaltOrigin)
