@@ -106,6 +106,15 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
+# Medição de desempenho (config/perf_timing.py): PERF_ENABLED=True liga.
+# Devolve banco, Python e chamadas de saída no cabeçalho Server-Timing,
+# que o manifold guarda. Para remover: apagar estas linhas e o arquivo.
+from config.perf_timing import ENABLED as PERF_ENABLED  # noqa: E402
+
+if PERF_ENABLED:
+    MIDDLEWARE.insert(0, "config.perf_timing.PerfTimingMiddleware")
+
+
 # Log de cada requisição (host, cabeçalhos do proxy e, em erro 500, o
 # começo da resposta). Só para investigar problemas de proxy/HTTPS: em
 # produção expõe detalhes nos logs, por isso fica desligado por padrão.
