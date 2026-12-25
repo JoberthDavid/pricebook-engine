@@ -346,3 +346,16 @@ def test_origens_asfalticas(client, admin_client):
     page = admin_client.get(reverse("admin:anp_asphaltorigin_changelist")).content.decode()
     assert "REGAP" in page and "todos" in page
     assert admin_client.get(reverse("admin:anp_asphaltorigin_add")).status_code == 200
+
+
+@pytest.mark.django_db
+def test_precos_de_varias_localidades_numa_consulta(client):
+    process("a.xlsx", small_file(2.5))
+    base = AsphaltPrice.objects.get(locality="GO", month=date(2024, 1, 1))
+    for locality in ("DF", "MG"):
+        AsphaltPrice.objects.create(
+            product=base.product, scope=base.scope, locality=locality, month=base.month, price=base.price,
+        )
+
+    prices = results(client.get("/precos-asfalticos/", {"locality__in": "GO,DF", "month": "2024-01-01"}))
+    assert sorted(p["locality"] for p in prices) == ["DF", "GO"]

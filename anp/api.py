@@ -82,9 +82,16 @@ class AsphaltProductViewSet(viewsets.ReadOnlyModelViewSet):
         return AsphaltProduct.objects.prefetch_related("aliases", "sicro_materials").order_by("name")
 
 
+class CharInFilter(django_filters.BaseInFilter, django_filters.CharFilter):
+    """Vários valores separados por vírgula: locality__in=GO,DF,MG."""
+
+
 class PeriodFilter(django_filters.FilterSet):
     scope = django_filters.CharFilter()
     locality = django_filters.CharFilter(lookup_expr="iexact")
+    # Várias UFs ou regiões numa consulta (o budget-engine pede todas as
+    # origens dos materiais asfálticos de uma vez).
+    locality__in = CharInFilter(field_name="locality", lookup_expr="in")
     month = django_filters.DateFilter()
     month_after = django_filters.DateFilter(field_name="month", lookup_expr="gte")
     month_before = django_filters.DateFilter(field_name="month", lookup_expr="lte")
@@ -103,7 +110,7 @@ class AsphaltPriceFilter(PeriodFilter):
 
     class Meta:
         model = AsphaltPrice
-        fields = ["product", "name", "scope", "locality", "month", "month_after", "month_before"]
+        fields = ["product", "name", "scope", "locality", "locality__in", "month", "month_after", "month_before"]
 
 
 class AsphaltPriceViewSet(viewsets.ReadOnlyModelViewSet):
